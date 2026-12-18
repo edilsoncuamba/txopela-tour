@@ -13,7 +13,9 @@ import LocationCard from '@/components/shared/LocationCard';
 import { hasLocation, normalizeLocation } from '@/utils/normalizeLocation';
 import { usersApi, postsApi, servicesApi, localsApi } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
+import { useAuthPrompt } from '@/context/AuthPromptContext';
 import { useScrollTop } from '@/hooks/useScrollTop';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
 import { useTheme } from '@/context/ThemeContext';
 import { useSuggest } from '@/hooks/useSuggest';
 import { translateServiceCategory, translatePostCategory } from '@/utils/translations';
@@ -89,8 +91,6 @@ const TYPE_LABEL: Record<string, string> = {
   guide:          'Guia Turístico',
   traveler:       'Viajante',
   tourist:        'Viajante',
-  resident:       'Morador Local',
-  local_resident: 'Morador Local',
   business:       'Negócio',
   local_business: 'Negócio',
   curator:        'Curador',
@@ -99,8 +99,6 @@ const TYPE_COLOR: Record<string, string> = {
   guide:          '#F4821F',
   traveler:       '#2BB5C8',
   tourist:        '#2BB5C8',
-  resident:       '#1B5E3B',
-  local_resident: '#1B5E3B',
   business:       '#7B5EA7',
   local_business: '#7B5EA7',
   curator:        '#F4821F',
@@ -110,8 +108,10 @@ const TYPE_COLOR: Record<string, string> = {
 // Regras centralizadas — alinhadas com UserRoleEnum do openapi-schema-1:
 //   tourist | local_resident → só Publicações
 //   local_business | curator | admin → Publicações + Locais + Serviços
-// Nota: 'guide' não existe no openapi-schema-1; valores mapeados pelo frontend também incluídos.
-const SERVICE_TYPES = new Set(['local_business', 'business', 'curator', 'admin']);
+// 
+// IMPORTANTE: Apenas valores oficiais do UserRoleEnum são aceites.
+// O valor 'business' foi removido (não existe no OpenAPI - deve ser 'local_business').
+const SERVICE_TYPES = new Set(['local_business', 'curator', 'admin']);
 
 /**
  * Resolve se um tipo de autor corresponde a um perfil de serviço.
@@ -266,7 +266,19 @@ function ProfileCard({
 // Padrão idêntico ao tab Publicações: grid 3 colunas, aspectRatio 4/3, sem dados mock
 export default function PublicProfile({ author, allPosts, onBack }: PublicProfileProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage(
+    `public-profile-${author.id}`, 
+    author.name || 'Perfil',
+    { 
+      authorId: author.id,
+      authorType: author.type
+    }
+  );
+  
   const { user: currentUser } = useAuth();
+  const { requireAuth } = useAuthPrompt();
   const { isDark } = useTheme();
 
   const dm = {
@@ -280,11 +292,13 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
     card:    isDark ? '#22263A' : '#F8FAFC',
   };
 
-  const isService = isServiceProfile(author.type);
-  const TABS = isService ? TABS_SERVICE : TABS_DEFAULT;
-
   // ── Estado ─────────────────────────────────────────────────────────────────
   const [activeTab,        setActiveTab]        = useState<TabId>('posts');
+  
+  // CORRECÇÃO CRÍTICA: Armazenar o tipo de perfil real da API
+  // Inicializa com author.type mas será actualizado quando a API responder
+  const [profileRole,      setProfileRole]      = useState<string>(author.type);
+  
   const [profile,          setProfile]          = useState<{
     name:        string;
     avatar?:     string;
@@ -318,6 +332,11 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
   const [nestedProfile,  setNestedProfile]  = useState<Author | null>(null);
   const [userListModal,  setUserListModal]  = useState<{ title: string; users: UserSummary[] } | null>(null);
 
+  // ── Calcular tabs dinamicamente baseado no tipo de perfil real ────────────
+  // CORRECÇÃO: Usa profileRole (actualizado pela API) em vez de author.type (estático)
+  const isService = isServiceProfile(profileRole);
+  const TABS = isService ? TABS_SERVICE : TABS_DEFAULT;
+
   // ── Limpar estado ao mudar de perfil ──────────────────────────────────────
   // Garante que não se vê conteúdo do perfil anterior enquanto o novo carrega.
   useEffect(() => {
@@ -326,13 +345,16 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
     setServices([]);
     setLocals([]);
     setProfile(null);
+    setProfileRole(author.type); // CORRECÇÃO: resetar tipo de perfil ao mudar de utilizador
     setIsLoadingProfile(true);
     setIsLoadingPosts(!allPosts);
+    setIsLoadingServices(false); // Resetar loading de serviços
+    setIsLoadingLocals(false);   // Resetar loading de locais
     setSelectedPost(null);
     setSelectedService(null);
     setSelectedLocal(null);
     setNestedProfile(null);
-  }, [author.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [author.id, author.type, allPosts]); // incluir author.type para detectar mudanças
 
   // Sugerir
   const { isSuggested, isLoading: isSuggestLoading, isSelf: isSuggestSelf, toggle: toggleSuggest } =
@@ -346,6 +368,14 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
         const { data, error } = await usersApi.getPublicProfile(author.id);
         if (error || !data?.user) return;
         const u = data.user;
+        
+        // ✅ CORRECÇÃO CRÍTICA: Actualizar o tipo de perfil real da API
+        // Isto garante que os tabs correctos são apresentados mesmo que author.type
+        // inicial esteja incorreto ou desactualizado
+        if (u.role) {
+          setProfileRole(u.role);
+        }
+        
         setProfile({
           name:        u.name || author.name,
           avatar:      u.avatar,
@@ -435,13 +465,24 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
     const load = async () => {
       setIsLoadingServices(true);
       try {
-        // Carrega serviços e filtra pelo contributor.id do autor
+        // ⚠️ LIMITAÇÃO DA API: Não existe endpoint /api/users/{id}/services/
+        // Workaround: carrega todos os serviços e filtra no cliente pelo contributor.id
+        // TODO Backend: Implementar GET /api/users/{id}/services/ ou adicionar
+        // parâmetro userId/contributorId ao endpoint /api/services/
+        // Ver documentação em AUDITORIA_PERFIL_RELATORIO.md
         const { data } = await servicesApi.list({ limit: 100, sortBy: 'recent' });
         const items: any[] = Array.isArray(data) ? data : (data?.posts ?? data?.services ?? data?.results ?? []);
         const mapped = items
           .map((s: any) => mapValidService(s))
           .filter((s): s is NonNullable<typeof s> => s !== null)
-          .filter((s: any) => s.contributor?.id === author.id || s.contributor?.id === String(author.id));
+          .filter((s: any) => {
+            // Filtro: apenas serviços deste utilizador
+            // Compara tanto como string quanto como número para cobrir inconsistências
+            const contributorId = s.contributor?.id;
+            return contributorId === author.id || 
+                   contributorId === String(author.id) ||
+                   String(contributorId) === String(author.id);
+          });
         setServices(mapped);
       } catch {
         setServices([]);
@@ -458,14 +499,24 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
     const load = async () => {
       setIsLoadingLocals(true);
       try {
+        // ⚠️ LIMITAÇÃO DA API: Não existe endpoint /api/users/{id}/locals/
+        // Workaround: carrega todos os locais e filtra no cliente pelo owner/contributor.id
+        // TODO Backend: Implementar GET /api/users/{id}/locals/ ou adicionar
+        // parâmetro userId/ownerId ao endpoint /api/locals/
+        // Ver documentação em AUDITORIA_PERFIL_RELATORIO.md
         const { data } = await localsApi.list({ limit: 100, sortBy: 'recent' });
         const items: any[] = Array.isArray(data) ? data : (data?.locals ?? data?.results ?? []);
         const mapped = items
           .map((l: any) => mapValidLocal(l))
           .filter((l): l is NonNullable<typeof l> => l !== null)
-          .filter((l: any) =>
-            l.contributor?.id === author.id || l.contributor?.id === String(author.id)
-          );
+          .filter((l: any) => {
+            // Filtro: apenas locais deste utilizador
+            // Compara tanto como string quanto como número para cobrir inconsistências
+            const contributorId = l.contributor?.id || l.owner?.id;
+            return contributorId === author.id || 
+                   contributorId === String(author.id) ||
+                   String(contributorId) === String(author.id);
+          });
         setLocals(mapped);
       } catch {
         setLocals([]);
@@ -478,6 +529,8 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
 
   // ── Seguir / Deixar de seguir ──────────────────────────────────────────────
   const handleToggleFollow = async () => {
+    // Verificação de autenticação antes de qualquer operação protegida
+    if (!requireAuth('Inicia sessão para sugerir este perfil.')) return;
     if (!profile || isFollowLoading) return;
     const willFollow = !profile.isFollowing;
     setProfile(prev => prev ? {
@@ -525,9 +578,9 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
   const isFollowing   = profile?.isFollowing ?? false;
   const isOwnProfile  = currentUser?.id === author.id;
   const stats         = profile?.stats ?? { postsCount: 0, followersCount: 0, followingCount: 0 };
-  const typeKey       = author.type || 'traveler';
-  const typeLabel     = TYPE_LABEL[typeKey] || typeKey;
-  const typeColor     = TYPE_COLOR[typeKey] || '#1B5E3B';
+  const typeKey       = author.type; // Não usar fallback
+  const typeLabel     = typeKey ? (TYPE_LABEL[typeKey] || typeKey) : 'Utilizador';
+  const typeColor     = typeKey ? (TYPE_COLOR[typeKey] || '#9CA3AF') : '#9CA3AF';
   const coverImage    = pickCover(author.id);
 
   // Localização normalizada para o separador Local (negócio)
@@ -609,9 +662,10 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
       transition={{ duration: 0.2, ease: 'easeOut' }}
     >
 
-      {/* ── CAPA + HEADER ─────────────────────────────────────────────────── */}
+      {/* ── CAPA + HEADER INTEGRADO ──────────────────────────────────────────── */}
       <div className="relative">
-        <div className="w-full overflow-hidden" style={{ height: 'clamp(140px, 28vw, 200px)' }}>
+        {/* Altura aumentada para incluir header (58px) + capa original */}
+        <div className="w-full overflow-hidden" style={{ height: 'clamp(198px, 35vw, 258px)' }}>
           <img
             src={coverImage}
             alt="Capa do perfil"
@@ -621,8 +675,82 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
           <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.10) 50%, rgba(0,0,0,0.20) 100%)' }} />
         </div>
 
-        {/* Botões sobrepostos */}
-        <div className="absolute top-0 left-0 right-0 px-4 pt-5 flex items-center justify-between">
+        {/* Header integrado - mesma estrutura do MobileHeader */}
+        <div className="absolute top-0 left-0 right-0 px-4 sm:px-6 md:px-8" style={{ paddingTop: '10px', paddingBottom: '10px' }}>
+          <div className="max-w-full mx-auto flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-4">
+            {/* Logótipo "Txopela Tour" */}
+            <h1 
+              className="text-white font-bold tracking-wide flex-shrink-0"
+              style={{ 
+                fontSize: 'clamp(1.1rem, 2.5vw, 1.4rem)',
+                fontFamily: 'cursive, "Brush Script MT", "Lucida Handwriting", "Apple Chancery", fantasy',
+                textShadow: '2px 2px 4px rgba(0, 0, 0, 0.5)'
+              }}
+            >
+              Txopela Tour
+            </h1>
+
+            {/* Barra de pesquisa integrada */}
+            <div
+              className="flex items-center rounded-2xl shadow-lg gap-2 w-full flex-1 border transition-all duration-200"
+              style={{ 
+                background: 'rgba(255,255,255,0.18)',
+                backdropFilter: 'blur(28px)',
+                WebkitBackdropFilter: 'blur(28px)',
+                borderColor: 'rgba(255,255,255,0.25)',
+                height: '38px',
+                paddingLeft: '14px',
+                paddingRight: '14px',
+              }}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+              </svg>
+              <input
+                type="text"
+                placeholder="Que experiência procuras?"
+                readOnly
+                className="flex-1 bg-transparent focus:outline-none min-w-0 text-sm placeholder:text-white/50 cursor-pointer"
+                style={{ 
+                  fontFamily: 'Nunito, sans-serif',
+                  color: '#ffffff',
+                }}
+              />
+              {/* Botão IA */}
+              <button
+                type="button"
+                className="flex items-center gap-1 flex-shrink-0 rounded-full"
+                style={{ 
+                  background: 'rgba(123,94,167,0.25)',
+                  padding: 'clamp(0.2rem, 1vw, 0.3rem) clamp(0.4rem, 1.5vw, 0.5rem)',
+                }}
+              >
+                <svg 
+                  width="16" 
+                  height="16" 
+                  viewBox="0 0 24 24" 
+                  fill="none" 
+                  stroke="rgba(255,255,255,0.9)" 
+                  strokeWidth="2"
+                >
+                  <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/>
+                </svg>
+                <span 
+                  className="font-bold"
+                  style={{ 
+                    fontSize: 'clamp(0.7rem, 1.8vw, 0.75rem)',
+                    color: 'rgba(255,255,255,0.9)',
+                  }}
+                >
+                  IA
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Botões sobrepostos (Voltar e Partilhar) - movidos para baixo do header */}
+        <div className="absolute left-0 right-0 px-4 flex items-center justify-between" style={{ top: '68px' }}>
           <button onClick={onBack} className="w-9 h-9 rounded-full flex items-center justify-center"
             style={{ background: dm.back, backdropFilter: 'blur(8px)' }} aria-label="Voltar">
             <ChevronLeft size={20} className="text-white" strokeWidth={2.5} />

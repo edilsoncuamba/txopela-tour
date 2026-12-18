@@ -10,6 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 import type { Local } from '@/types';
 import { translateUserType } from '@/utils/translations';
 import { useScrollTop } from '@/hooks/useScrollTop';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
 import { useTheme } from '@/context/ThemeContext';
 
 interface LocalDetailProps {
@@ -21,6 +22,16 @@ interface LocalDetailProps {
 export default function LocalDetail({
   local, onBack, onAuthorPress }: LocalDetailProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage(
+    `local-${local.id}`, 
+    local.name || 'Local',
+    { 
+      localId: local.id,
+      category: local.category
+    }
+  );
   const { user } = useAuth();
   const { isDark } = useTheme();
   const dm = {
@@ -282,7 +293,7 @@ export default function LocalDetail({
                 id: local.author.id || '',
                 name: local.author.name,
                 avatar: local.author.avatar ?? undefined,
-                type: local.author.type,
+                type: local.author.role || local.author.type,
               })}
               whileHover={onAuthorPress ? { opacity: 0.75 } : {}}
               style={{ cursor: onAuthorPress ? 'pointer' : 'default' }}
@@ -299,7 +310,7 @@ export default function LocalDetail({
               <div className="flex-1">
                 <p className="font-semibold text-gray-900 text-sm">{local.author.name}</p>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <p className="text-xs text-gray-500">{translateUserType(local.author.type)}</p>
+                  <p className="text-xs text-gray-500">{translateUserType(local.author.role || local.author.type)}</p>
                   {onAuthorPress && <span className="text-xs text-[#1B5E3B] font-semibold">Ver perfil →</span>}
                 </div>
               </div>

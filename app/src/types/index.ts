@@ -4,7 +4,7 @@ export type User = {
   username?: string;        // campo username da API (OpenAPI UserProfile.username)
   email: string;
   avatar?: string | null;
-  type: 'traveler' | 'guide' | 'business' | 'resident';
+  type: 'tourist' | 'business' | 'curator';  // Incluindo curator para aprovadores
   role?: string;            // role raw da API: 'tourist' | 'local_resident' | 'local_business' | 'guide' | 'curator' | 'admin'
   bio?: string;
   location?: string;
@@ -26,6 +26,25 @@ export type User = {
     localsCount?: number;
     reviewsCount?: number;
   };
+  // Business-specific fields
+  business_name?: string;
+  businessName?: string;           // alias para compatibilidade
+  business_category?: string;
+  businessCategory?: string;       // alias para compatibilidade
+  business_description?: string;
+  businessDescription?: string;    // alias para compatibilidade
+  business_address?: string;
+  businessAddress?: string;        // alias para compatibilidade
+  latitude?: number | string;
+  longitude?: number | string;
+  business_website?: string;
+  businessWebsite?: string;        // alias para compatibilidade
+  business_whatsapp?: string;
+  businessWhatsapp?: string;       // alias para compatibilidade
+  business_phone?: string;
+  businessPhone?: string;          // alias para compatibilidade
+  business_founded_date?: string;
+  businessFoundedDate?: string;    // alias para compatibilidade
 };
 
 export type Local = {

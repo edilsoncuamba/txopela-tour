@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronLeft, Search, X, MoreVertical, Edit2, Trash2 } from 'lucide-react';
 import { useSuggest } from '@/hooks/useSuggest';
-import { IconStar, IconThumbsUp, IconMapPin } from '@/components/icons';
-import { Heart } from 'lucide-react';
+import { IconStar, IconMapPin } from '@/components/icons';
+import { Heart, Bookmark } from 'lucide-react';
 import PostDetail from '@/pages/PostDetail';
 import { postsApi } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
@@ -240,7 +240,7 @@ export default function AllPosts({
       <PostDetail
         post={{
           id:             post.id,
-          author:         { id: post.author.id || '', name: post.autor.name, avatar: post.author.avatar, type: post.autor.type || '' },
+          author:         { id: post.author.id || '', name: post.author.name, avatar: post.author.avatar, type: post.author.role || post.author.type || '' },
           title:          selectedPost.title || selectedPost.name || '',
           category:       selectedPost.category || '',
           tags:           Array.isArray((selectedPost as any).tags) ? (selectedPost as any).tags : [],
@@ -275,7 +275,10 @@ export default function AllPosts({
         }}
         onAuthorPress={a => {
           setSelectedPost(null);
-          onAuthorPress?.({ id: a.id, name: a.name, avatar: a.avatar, type: a.type || '' });
+          const userType = a.role || a.type;
+          if (a.id && userType) {
+            onAuthorPress?.({ id: a.id, name: a.name, avatar: a.avatar, type: userType });
+          }
         }}
       />
     );
@@ -476,18 +479,31 @@ export default function AllPosts({
                       <div className="absolute bottom-0 left-0 right-0 p-3">
                         <button
                           className="flex items-center gap-2 mb-1 w-full text-left"
-                          onClick={(e) => { e.stopPropagation(); onAuthorPress?.({ id: post.author.id || '', name: post.autor.name, avatar: post.author.avatar, type: post.autor.type || 'traveler' }); }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+
+                            const userType = post.author.role || post.author.type;
+
+                            if (post.author.id && userType) {
+                              onAuthorPress?.({
+                                id: post.author.id,
+                                name: post.author.name,
+                                avatar: post.author.avatar,
+                                type: userType as string,
+                              });
+                            }
+                          }}
                           style={{ cursor: onAuthorPress ? 'pointer' : 'default' }}
                         >
                           <div className="w-6 h-6 rounded-full bg-gradient-to-br from-[#2BB5C8] to-[#1B5E3B] flex items-center justify-center flex-shrink-0 border border-white/60">
                             {post.author.avatar ? (
                               <img src={post.author.avatar} alt="" className="w-full h-full object-cover rounded-full" />
                             ) : (
-                              <span className="text-[9px] font-black text-white">{post.autor.name.charAt(0).toUpperCase()}</span>
+                              <span className="text-[9px] font-black text-white">{post.author.name.charAt(0).toUpperCase()}</span>
                             )}
                           </div>
                           <div className="text-left">
-                            <p className="text-[11px] font-black text-white leading-none text-left">{post.autor.name}</p>
+                            <p className="text-[11px] font-black text-white leading-none text-left">{post.author.name}</p>
                             <div className="flex items-center gap-0.5 mt-0.5">
                               <IconMapPin size={8} color="rgba(255,255,255,0.65)" />
                               <span className="text-[9px] text-white/65">{post.provincia}</span>
@@ -502,20 +518,24 @@ export default function AllPosts({
                     <div className="px-3 py-2 flex items-center justify-between"
                       style={{ borderTop: `1px solid ${dm.border}` }}>
                       <div className="flex items-center gap-3">
-                        {/* LIKE — polegar para cima (ThumbsUp), estado e contagem do PostsContext */}
+                        {/* LIKE — coração vermelho (Heart), estado e contagem do PostsContext */}
                         <button
                           onClick={() => toggleLike(post.id)}
                           disabled={isToggling(post.id)}
                           className="flex items-center gap-1"
-                          aria-label={getLike(post.id).isLiked ? 'Remover like' : 'Gostar'}
+                          aria-label={getLike(post.id).isLiked ? 'Remover like' : 'Gostar desta publicação'}
                         >
-                          <IconThumbsUp size={15} fill={getLike(post.id).isLiked ? '#0EA5E9' : 'none'}
-                            color={getLike(post.id).isLiked ? '#0EA5E9' : dm.text2} strokeWidth={1.8} />
+                          <Heart 
+                            size={15} 
+                            fill={getLike(post.id).isLiked ? '#EF4444' : 'none'}
+                            color={getLike(post.id).isLiked ? '#EF4444' : dm.text2} 
+                            strokeWidth={1.8} 
+                          />
                           <span className="text-xs" style={{ color: dm.text2 }}>
                             {getLike(post.id).likesCount}
                           </span>
                         </button>
-                        {/* FAVORITO — coração azul, mesma fonte de verdade (FavoritesContext) que Locais/Serviços/Cultura */}
+                        {/* GUARDAR — bookmark verde, mesma fonte de verdade (FavoritesContext) que Locais/Serviços/Cultura */}
                         <button
                           onClick={e => {
                             e.stopPropagation();
@@ -534,10 +554,10 @@ export default function AllPosts({
                           title={isFavorite(post.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
                           aria-label={isFavorite(post.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
                         >
-                          <Heart
+                          <Bookmark
                             size={15}
-                            fill={isFavorite(post.id) ? '#0077B6' : 'none'}
-                            color={isFavorite(post.id) ? '#0077B6' : dm.text2}
+                            fill={isFavorite(post.id) ? '#1B5E3B' : 'none'}
+                            color={isFavorite(post.id) ? '#1B5E3B' : dm.text2}
                             strokeWidth={1.8}
                           />
                         </button>

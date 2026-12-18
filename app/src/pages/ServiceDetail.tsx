@@ -3,8 +3,10 @@ import { PLACEHOLDER_IMAGE, extractImages, resolveUserType } from '@/utils/dataV
 import { translateServiceCategory, translateUserType } from '@/utils/translations';
 import { motion } from 'framer-motion';
 import { useTheme } from '@/context/ThemeContext';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
+import BackButton from '@/components/BackButton';
 import {
-  ChevronLeft, MapPin, Star, Heart, Share2,
+  ChevronLeft, MapPin, Star, Bookmark, Share2,
   Phone, MessageSquare, Mail, Clock,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -62,6 +64,7 @@ interface Service {
     id?: string;
     name: string;
     type?: string;
+    role?: string;
     avatar?: string;
   };
   // Campos novos do formulário
@@ -92,6 +95,18 @@ interface ServiceDetailProps {
 
 export default function ServiceDetail({ service, onBack, onAuthorPress }: ServiceDetailProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage(
+    `service-${service.id}`, 
+    service.name || 'Serviço',
+    { 
+      serviceId: service.id,
+      category: service.category,
+      provincia: service.provincia
+    }
+  );
+  
   const { user } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { isDark } = useTheme();
@@ -120,8 +135,8 @@ export default function ServiceDetail({ service, onBack, onAuthorPress }: Servic
   // Reviews embutidas vindas do ServiceDetail — campo obrigatório do schema
   const [serviceReviews, setServiceReviews] = useState<any[]>([]);
 
-  const typeColors: Record<string, string> = { guide: '#F4821F', curator: '#F4821F', traveler: '#2BB5C8', tourist: '#2BB5C8', resident: '#1B5E3B', local_resident: '#1B5E3B', business: '#7B5EA7', local_business: '#7B5EA7' };
-  const typeBg: Record<string, string>     = { guide: '#FFF3E0', curator: '#FFF3E0', traveler: '#E0F7FA', tourist: '#E0F7FA', resident: '#EEF7F0', local_resident: '#EEF7F0', business: '#F3E8FF', local_business: '#F3E8FF' };
+  const typeColors: Record<string, string> = { guide: '#F4821F', curator: '#F4821F', traveler: '#2BB5C8', tourist: '#2BB5C8', business: '#7B5EA7', local_business: '#7B5EA7' };
+  const typeBg: Record<string, string>     = { guide: '#FFF3E0', curator: '#FFF3E0', traveler: '#E0F7FA', tourist: '#E0F7FA', business: '#F3E8FF', local_business: '#F3E8FF' };
 
   // Carregar detalhes completos do serviço da API
   useEffect(() => {
@@ -271,21 +286,6 @@ export default function ServiceDetail({ service, onBack, onAuthorPress }: Servic
                     style={{ background: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(8px)' }}>
                     <Share2 size={16} className="text-white" strokeWidth={2} />
                   </button>
-                  <motion.button whileTap={{ scale: 0.9 }} onClick={() => toggleFavorite({
-                      id: serviceDetails.id,
-                      type: 'service',
-                      name: serviceDetails.name,
-                      image: serviceDetails.image || PLACEHOLDER_IMAGE,
-                      tag: serviceDetails.category,
-                      rating: serviceDetails.rating,
-                      provincia: serviceDetails.provincia,
-                      distrito: serviceDetails.distrito,
-                      raw: serviceDetails,
-                    })}
-                    className="w-9 h-9 rounded-full flex items-center justify-center"
-                    style={{ background: isFavorite(serviceDetails.id) ? '#0EA5E9' : 'rgba(0,0,0,0.35)', backdropFilter: 'blur(8px)' }}>
-                    <Heart size={16} fill={isFavorite(serviceDetails.id) ? 'white' : 'none'} className="text-white" strokeWidth={2} />
-                  </motion.button>
                 </div>
               </div>
 
@@ -304,25 +304,46 @@ export default function ServiceDetail({ service, onBack, onAuthorPress }: Servic
                       <span className="text-white/60 text-[10px]">({reviewCount})</span>
                     </div>
                   </div>
-                  {!isSuggestSelf && (
-                  <motion.button
-                    whileTap={{ scale: 0.9 }}
-                    onClick={toggleSuggest}
-                    disabled={isSuggestLoading}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all"
-                    style={{ background: isSuggested ? 'rgba(27,94,59,0.9)' : 'rgba(0,0,0,0.35)', backdropFilter: 'blur(8px)' }}
-                    title={suggestError ?? undefined}
-                    aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                      style={{ opacity: isSuggestLoading ? 0.5 : 1 }}>
-                      <path d="M22 2L11 13"/><path d="M22 2L15 22 11 13 2 9l20-7z"/>
-                    </svg>
-                    <span className="text-white text-[11px] font-bold">
-                      {isSuggestLoading ? 'Sugerindo…' : isSuggested ? 'Sugerido' : 'Sugerir'}
-                    </span>
-                  </motion.button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <motion.button 
+                      whileTap={{ scale: 0.9 }} 
+                      onClick={() => toggleFavorite({
+                        id: serviceDetails.id,
+                        type: 'service',
+                        name: serviceDetails.name,
+                        image: serviceDetails.image || PLACEHOLDER_IMAGE,
+                        tag: serviceDetails.category,
+                        rating: serviceDetails.rating,
+                        provincia: serviceDetails.provincia,
+                        distrito: serviceDetails.distrito,
+                        raw: serviceDetails,
+                      })}
+                      className="w-9 h-9 rounded-full flex items-center justify-center"
+                      style={{ background: isFavorite(serviceDetails.id) ? '#1B5E3B' : 'rgba(0,0,0,0.35)', backdropFilter: 'blur(8px)' }}
+                      aria-label={isFavorite(serviceDetails.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+                    >
+                      <Bookmark size={16} fill={isFavorite(serviceDetails.id) ? 'white' : 'none'} className="text-white" strokeWidth={2} />
+                    </motion.button>
+                    {!isSuggestSelf && (
+                    <motion.button
+                      whileTap={{ scale: 0.9 }}
+                      onClick={toggleSuggest}
+                      disabled={isSuggestLoading}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all"
+                      style={{ background: isSuggested ? 'rgba(27,94,59,0.9)' : 'rgba(0,0,0,0.35)', backdropFilter: 'blur(8px)' }}
+                      title={suggestError ?? undefined}
+                      aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+                        style={{ opacity: isSuggestLoading ? 0.5 : 1 }}>
+                        <path d="M22 2L11 13"/><path d="M22 2L15 22 11 13 2 9l20-7z"/>
+                      </svg>
+                      <span className="text-white text-[11px] font-bold">
+                        {isSuggestLoading ? 'Sugerindo…' : isSuggested ? 'Sugerido' : 'Sugerir'}
+                      </span>
+                    </motion.button>
+                    )}
+                  </div>
                 </div>
               </div>
             </GalleryCarousel>
@@ -348,14 +369,18 @@ export default function ServiceDetail({ service, onBack, onAuthorPress }: Servic
             const c = serviceDetails.contributor!;
             const name   = c.name;
             const avatar = c.avatar;
-            const type   = c.type || 'business';
+            const type   = c.role || c.type || 'local_business'; // Prioriza role (do OpenAPI) sobre type
             const color  = typeColors[type] || '#7B5EA7';
             const bg     = typeBg[type]     || '#F3E8FF';
             const hasId  = !!c.id;
             return (
               <button
                 className="flex items-center gap-2 w-full text-left"
-                onClick={() => { if (hasId && onAuthorPress) onAuthorPress({ id: c.id!, name, avatar, type }); }}
+                onClick={() => { 
+                  if (hasId && type && onAuthorPress) {
+                    onAuthorPress({ id: c.id!, name, avatar, type });
+                  }
+                }}
                 style={{ cursor: hasId && onAuthorPress ? 'pointer' : 'default' }}
                 aria-label={hasId && onAuthorPress ? `Ver perfil de ${name}` : undefined}
               >
@@ -560,54 +585,45 @@ export default function ServiceDetail({ service, onBack, onAuthorPress }: Servic
 
           {/* Contactos */}
           {(serviceDetails.telefone || serviceDetails.whatsapp || serviceDetails.email) && (
-            <div className="rounded-2xl p-3.5 shadow-sm text-left space-y-3"
+            <div className="rounded-2xl p-3.5 shadow-sm text-left"
               style={{ background: dm.surface }}>
-              <h2 className="text-xs font-black" style={{ color: dm.text }}>Contacto</h2>
-              <div className="pt-2 border-t flex flex-col gap-3" style={{ borderColor: dm.border }}>
+              <h2 className="text-xs font-black mb-2" style={{ color: dm.text }}>Contactos</h2>
+              <div className="space-y-2">
 
                 {serviceDetails.telefone && (
-                  <a href={`tel:${serviceDetails.telefone}`}
-                    className="flex items-center gap-3 p-3 rounded-xl"
-                    style={{ background: dm.input }}>
-                    <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0"
-                      style={{ background: isDark ? 'rgba(74,222,128,0.12)' : '#EEF7F0' }}>
-                      <Phone size={16} style={{ color: '#1B5E3B' }} />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-semibold" style={{ color: dm.muted }}>Telefone</p>
-                      <p className="text-sm font-black" style={{ color: dm.text }}>{serviceDetails.telefone}</p>
-                    </div>
+                  <a href={`tel:${serviceDetails.telefone.replace(/\s/g, '')}`}
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl transition-all active:opacity-70"
+                    style={{ background: '#1B5E3B12', textDecoration: 'none' }}>
+                    <span className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
+                      style={{ background: '#1B5E3B20', color: '#1B5E3B' }}>
+                      <Phone size={14} strokeWidth={2} />
+                    </span>
+                    <span className="text-xs font-semibold truncate" style={{ color: dm.text2 }}>{serviceDetails.telefone}</span>
                   </a>
                 )}
 
                 {serviceDetails.whatsapp && (
                   <a href={`https://wa.me/${serviceDetails.whatsapp.replace(/\D/g, '')}`}
                     target="_blank" rel="noreferrer"
-                    className="flex items-center gap-3 p-3 rounded-xl"
-                    style={{ background: dm.input }}>
-                    <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0"
-                      style={{ background: '#E8F5E9' }}>
-                      <MessageSquare size={16} style={{ color: '#25D366' }} />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-semibold" style={{ color: dm.muted }}>WhatsApp</p>
-                      <p className="text-sm font-black" style={{ color: dm.text }}>{serviceDetails.whatsapp}</p>
-                    </div>
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl transition-all active:opacity-70"
+                    style={{ background: '#25D36612', textDecoration: 'none' }}>
+                    <span className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
+                      style={{ background: '#25D36620', color: '#25D366' }}>
+                      <MessageSquare size={14} strokeWidth={2} />
+                    </span>
+                    <span className="text-xs font-semibold truncate" style={{ color: dm.text2 }}>{serviceDetails.whatsapp}</span>
                   </a>
                 )}
 
                 {serviceDetails.email && (
                   <a href={`mailto:${serviceDetails.email}`}
-                    className="flex items-center gap-3 p-3 rounded-xl"
-                    style={{ background: dm.input }}>
-                    <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0"
-                      style={{ background: isDark ? 'rgba(59,130,246,0.12)' : '#EFF6FF' }}>
-                      <Mail size={16} style={{ color: '#2563EB' }} />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-semibold" style={{ color: dm.muted }}>Email</p>
-                      <p className="text-sm font-black" style={{ color: dm.text }}>{serviceDetails.email}</p>
-                    </div>
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl transition-all active:opacity-70"
+                    style={{ background: '#0077B612', textDecoration: 'none' }}>
+                    <span className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
+                      style={{ background: '#0077B620', color: '#0077B6' }}>
+                      <Mail size={14} strokeWidth={2} />
+                    </span>
+                    <span className="text-xs font-semibold truncate" style={{ color: dm.text2 }}>{serviceDetails.email}</span>
                   </a>
                 )}
 

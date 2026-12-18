@@ -3,8 +3,10 @@ import { PLACEHOLDER_IMAGE, extractImages, resolveUserType } from '@/utils/dataV
 import { translateLocalCategory, translateServiceCategory, translateUserType } from '@/utils/translations';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTheme } from '@/context/ThemeContext';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
+import BackButton from '@/components/BackButton';
 import {
-  ChevronLeft, MapPin, Star, Heart, Share2, Eye,
+  ChevronLeft, MapPin, Star, Bookmark, Share2, Eye,
   Phone, Mail, Globe, MessageCircle,
   Wifi, ParkingCircle, Waves, UtensilsCrossed, Wind,
   Dog, Coffee, Dumbbell, Anchor, TreePine, Check,
@@ -28,13 +30,11 @@ import { useSuggest } from '@/hooks/useSuggest';
 const TYPE_COLORS: Record<string, string> = {
   guide: '#F4821F', curator: '#F4821F',
   traveler: '#2BB5C8', tourist: '#2BB5C8',
-  resident: '#1B5E3B', local_resident: '#1B5E3B',
   business: '#7B5EA7', local_business: '#7B5EA7',
 };
 const TYPE_BG: Record<string, string> = {
   guide: '#FFF3E0', curator: '#FFF3E0',
   traveler: '#E0F7FA', tourist: '#E0F7FA',
-  resident: '#EEF7F0', local_resident: '#EEF7F0',
   business: '#F3E8FF', local_business: '#F3E8FF',
 };
 
@@ -158,6 +158,7 @@ interface Destination {
     name: string;
     avatar?: string;
     type?: string;
+    role?: string;
   };
 }
 
@@ -182,6 +183,18 @@ export default function DestinationDetail({
   destination, onBack, onExploreMore, onAuthorPress,
 }: DestinationDetailProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage(
+    `destination-${destination.id}`, 
+    destination.name || 'Destino',
+    { 
+      destinationId: destination.id,
+      category: destination.category,
+      provincia: destination.provincia
+    }
+  );
+  
   const { user } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { isDark } = useTheme();
@@ -203,7 +216,39 @@ export default function DestinationDetail({
   const [nearbyServices, setNearbyServices]           = useState<any[]>([]);
   const [reviewCount, setReviewCount]                 = useState(destination.reviews || 0);
   const [avgRating, setAvgRating]                     = useState(destination.rating  || 0);
-  const [localDetails, setLocalDetails]               = useState<Destination>(destination);
+  
+  // ── Normalizar dados iniciais do prop ────────────────────────────────────────
+  const normalizeInitialData = (dest: Destination): Destination => {
+    const normalized = { ...dest };
+    
+    // Normalizar destaques
+    if (typeof dest.destaques === 'string' && dest.destaques) {
+      try {
+        const parsed = JSON.parse(dest.destaques as any);
+        normalized.destaques = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        normalized.destaques = [];
+      }
+    } else if (!Array.isArray(dest.destaques)) {
+      normalized.destaques = [];
+    }
+    
+    // Normalizar amenities
+    if (typeof dest.amenities === 'string' && dest.amenities) {
+      try {
+        const parsed = JSON.parse(dest.amenities as any);
+        normalized.amenities = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        normalized.amenities = [];
+      }
+    } else if (!Array.isArray(dest.amenities)) {
+      normalized.amenities = [];
+    }
+    
+    return normalized;
+  };
+  
+  const [localDetails, setLocalDetails]               = useState<Destination>(normalizeInitialData(destination));
   const [isLoadingDetails, setIsLoadingDetails]       = useState(false);
   const [loadError, setLoadError]                     = useState<string | null>(null);
   const [localReviews, setLocalReviews]               = useState<any[]>([]);
@@ -237,7 +282,10 @@ export default function DestinationDetail({
         if (Array.isArray(rawData.amenities)) {
           amenities = rawData.amenities.map((a: any) => String(a).trim()).filter(Boolean);
         } else if (typeof rawData.amenities === 'string' && rawData.amenities) {
-          try { amenities = JSON.parse(rawData.amenities); } catch {
+          try { 
+            const parsed = JSON.parse(rawData.amenities);
+            amenities = Array.isArray(parsed) ? parsed.map((a: any) => String(a).trim()).filter(Boolean) : [];
+          } catch {
             amenities = rawData.amenities.split(',').map((a: string) => a.trim()).filter(Boolean);
           }
         }
@@ -247,7 +295,10 @@ export default function DestinationDetail({
         if (Array.isArray(rawData.highlights)) {
           destaques = rawData.highlights.map((h: any) => String(h).trim()).filter(Boolean);
         } else if (typeof rawData.highlights === 'string' && rawData.highlights) {
-          try { destaques = JSON.parse(rawData.highlights); } catch {
+          try { 
+            const parsed = JSON.parse(rawData.highlights);
+            destaques = Array.isArray(parsed) ? parsed.map((h: any) => String(h).trim()).filter(Boolean) : [];
+          } catch {
             destaques = rawData.highlights.split(',').map((h: string) => h.trim()).filter(Boolean);
           }
         }
@@ -445,14 +496,20 @@ export default function DestinationDetail({
                 >
                   {/* Top bar */}
                   <div className="absolute top-0 left-0 right-0 px-4 pt-5 flex items-center justify-between" style={{ zIndex: 3 }}>
-                    <button
-                      onClick={onBack}
-                      aria-label="Voltar"
-                      className="w-9 h-9 rounded-full flex items-center justify-center"
-                      style={{ background: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(8px)' }}
-                    >
-                      <ChevronLeft size={20} className="text-white" strokeWidth={2.5} />
-                    </button>
+                    <div style={{ 
+                      background: 'rgba(0,0,0,0.35)', 
+                      backdropFilter: 'blur(8px)',
+                      borderRadius: '50%'
+                    }}>
+                      <BackButton
+                        onBack={onBack}
+                        fallback={{ path: 'home', label: 'Início' }}
+                        size="md"
+                        variant="minimal"
+                        iconColor="white"
+                        ariaLabel="Voltar"
+                      />
+                    </div>
                     <div className="flex items-center gap-2">
                       <button
                         onClick={handleShare}
@@ -462,23 +519,6 @@ export default function DestinationDetail({
                       >
                         <Share2 size={16} className="text-white" strokeWidth={2} />
                       </button>
-                      <motion.button
-                        whileTap={{ scale: 0.9 }}
-                        aria-label={isFavorite(localDetails.id) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-                        onClick={() => toggleFavorite({
-                          id: localDetails.id, type: 'local', name: localDetails.name,
-                          image: localDetails.image || PLACEHOLDER_IMAGE, tag: localDetails.category,
-                          rating: localDetails.rating, provincia: localDetails.provincia,
-                          distrito: localDetails.distrito, raw: localDetails,
-                        })}
-                        className="w-9 h-9 rounded-full flex items-center justify-center"
-                        style={{
-                          background: isFavorite(localDetails.id) ? '#0EA5E9' : 'rgba(0,0,0,0.35)',
-                          backdropFilter: 'blur(8px)',
-                        }}
-                      >
-                        <Heart size={16} fill={isFavorite(localDetails.id) ? 'white' : 'none'} className="text-white" strokeWidth={2} />
-                      </motion.button>
                     </div>
                   </div>
 
@@ -507,28 +547,47 @@ export default function DestinationDetail({
                           </>
                         )}
                       </div>
-                      {!isSuggestSelf && (
+                      <div className="flex items-center gap-2">
+                        {!isSuggestSelf && (
+                          <motion.button
+                            whileTap={{ scale: 0.9 }}
+                            onClick={toggleSuggest}
+                            disabled={isSuggestLoading}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all"
+                            style={{
+                              background: isSuggested ? 'rgba(27,94,59,0.9)' : 'rgba(0,0,0,0.35)',
+                              backdropFilter: 'blur(8px)',
+                            }}
+                            title={suggestError ?? undefined}
+                            aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}
+                          >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+                              style={{ opacity: isSuggestLoading ? 0.5 : 1 }}>
+                              <path d="M22 2L11 13" /><path d="M22 2L15 22 11 13 2 9l20-7z" />
+                            </svg>
+                            <span className="text-white text-[11px] font-bold">
+                              {isSuggestLoading ? 'Sugerindo…' : isSuggested ? 'Sugerido' : 'Sugerir'}
+                            </span>
+                          </motion.button>
+                        )}
                         <motion.button
                           whileTap={{ scale: 0.9 }}
-                          onClick={toggleSuggest}
-                          disabled={isSuggestLoading}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all"
+                          aria-label={isFavorite(localDetails.id) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+                          onClick={() => toggleFavorite({
+                            id: localDetails.id, type: 'local', name: localDetails.name,
+                            image: localDetails.image || PLACEHOLDER_IMAGE, tag: localDetails.category,
+                            rating: localDetails.rating, provincia: localDetails.provincia,
+                            distrito: localDetails.distrito, raw: localDetails,
+                          })}
+                          className="w-9 h-9 rounded-full flex items-center justify-center"
                           style={{
-                            background: isSuggested ? 'rgba(27,94,59,0.9)' : 'rgba(0,0,0,0.35)',
+                            background: isFavorite(localDetails.id) ? '#1B5E3B' : 'rgba(0,0,0,0.35)',
                             backdropFilter: 'blur(8px)',
                           }}
-                          title={suggestError ?? undefined}
-                          aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}
                         >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                            style={{ opacity: isSuggestLoading ? 0.5 : 1 }}>
-                            <path d="M22 2L11 13" /><path d="M22 2L15 22 11 13 2 9l20-7z" />
-                          </svg>
-                          <span className="text-white text-[11px] font-bold">
-                            {isSuggestLoading ? 'Sugerindo…' : isSuggested ? 'Sugerido' : 'Sugerir'}
-                          </span>
+                          <Bookmark size={16} fill={isFavorite(localDetails.id) ? 'white' : 'none'} className="text-white" strokeWidth={2} />
                         </motion.button>
-                      )}
+                      </div>
                     </div>
                   </div>
                 </GalleryCarousel>
@@ -578,14 +637,18 @@ export default function DestinationDetail({
                   {/* Contribuidor */}
                   {localDetails.contributor && (() => {
                     const c   = localDetails.contributor!;
-                    const type  = c.type || 'resident';
-                    const color = TYPE_COLORS[type] || '#1B5E3B';
-                    const bg    = TYPE_BG[type]     || '#EEF7F0';
+                    const type  = c.role || c.type;
+                    const color = type ? (TYPE_COLORS[type] || '#2BB5C8') : '#9CA3AF';
+                    const bg    = type ? (TYPE_BG[type] || '#E0F7FA') : '#F3F4F6';
                     const hasId = !!c.id;
                     return (
                       <button
                         className="flex items-center gap-2 w-full text-left"
-                        onClick={() => { if (hasId && onAuthorPress) onAuthorPress({ id: c.id!, name: c.name, avatar: c.avatar, type }); }}
+                        onClick={() => { 
+                          if (hasId && type && onAuthorPress) {
+                            onAuthorPress({ id: c.id!, name: c.name, avatar: c.avatar, type });
+                          }
+                        }}
                         style={{ cursor: hasId && onAuthorPress ? 'pointer' : 'default' }}
                         aria-label={hasId && onAuthorPress ? `Ver perfil de ${c.name}` : undefined}
                       >
@@ -628,7 +691,7 @@ export default function DestinationDetail({
                       const s = resolveSeason(localDetails.melhorEpoca);
                       return (
                         <InfoRow icon={<CalendarDays size={13} strokeWidth={2} />} label="Melhor época" dm={dm}>
-                          <span className="text-xs font-bold" style={{ color: s.color }}>
+                          <span className="text-xs font-bold" style={{ color: dm.text }}>
                             {s.label}{s.sub ? ` · ${s.sub}` : ''}
                           </span>
                         </InfoRow>
@@ -660,18 +723,22 @@ export default function DestinationDetail({
 
                   {/* ── C. Destaques ── */}
                   {localDetails.destaques && localDetails.destaques.length > 0 && (
-                    <div className="rounded-2xl p-3.5 shadow-sm text-left"
+                    <div className="rounded-2xl p-3.5 shadow-sm text-left space-y-3"
                       style={{ background: dm.surface }}>
-                      <h2 className="text-xs font-black mb-2" style={{ color: dm.text }}>Destaques</h2>
-                      <div className="flex flex-wrap gap-1.5">
-                        {localDetails.destaques.map((d, i) => (
-                          <span key={i}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold"
-                            style={{ background: dm.greenBg, color: '#1B5E3B' }}>
-                            <Check size={11} strokeWidth={2.5} />
-                            {d}
-                          </span>
-                        ))}
+                      <h2 className="text-xs font-black" style={{ color: dm.text }}>Destaques</h2>
+                      <div className="pt-2 border-t" style={{ borderColor: dm.border }}>
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {localDetails.destaques.map((d, i) => (
+                            <span key={i}
+                              className="flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full"
+                              style={{ background: '#EEF7F0', color: '#1B5E3B' }}>
+                              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="20 6 9 17 4 12"/>
+                              </svg>
+                              {d}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   )}
@@ -713,12 +780,14 @@ export default function DestinationDetail({
                           <p className="text-[10px] font-semibold mb-1.5" style={{ color: dm.muted }}>Comodidades</p>
                           <div className="flex flex-wrap gap-1.5">
                             {localDetails.amenities.map((amenityId, i) => {
-                              const meta = AMENITY_MAP[amenityId] ?? { label: amenityId, icon: <Check size={12} strokeWidth={2} /> };
+                              const meta = AMENITY_MAP[amenityId] ?? { label: amenityId, icon: null };
                               return (
                                 <span key={i}
-                                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold"
-                                  style={{ background: dm.chip, color: dm.text2 }}>
-                                  <span style={{ color: '#2BB5C8' }}>{meta.icon}</span>
+                                  className="flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full"
+                                  style={{ background: '#EEF7F0', color: '#1B5E3B' }}>
+                                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="20 6 9 17 4 12"/>
+                                  </svg>
                                   {meta.label}
                                 </span>
                               );
@@ -983,10 +1052,6 @@ function ContactRow({
         {icon}
       </span>
       <span className="text-xs font-semibold truncate" style={{ color: dm.text2 }}>{label}</span>
-      <svg className="ml-auto flex-shrink-0" width="12" height="12" viewBox="0 0 24 24" fill="none"
-        stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M5 12h14" /><path d="M12 5l7 7-7 7" />
-      </svg>
     </a>
   );
 }

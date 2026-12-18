@@ -21,6 +21,10 @@ import { FavoritesProvider } from '@/context/FavoritesContext';
 import { PostsProvider } from '@/context/PostsContext';
 import { ThemeProvider, useTheme, AppShell } from '@/context/ThemeContext';
 import { MapProvider, useMapContext } from '@/context/MapContext';
+import { AuthPromptProvider, useAuthPrompt } from '@/context/AuthPromptContext';
+import { NavigationHistoryProvider } from '@/context/NavigationHistoryContext';
+import { ShuffleProvider } from '@/context/ShuffleContext';
+import AuthPromptModal from '@/components/AuthPromptModal';
 
 // Services
 import { postsApi } from '@/services/api';
@@ -30,6 +34,7 @@ import { shouldShowSuggestScreen } from '@/utils/permissions';
 // Components
 import BottomNav from '@/components/BottomNav';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
+import MobileHeader from '@/components/MobileHeader';
 
 // Pages — Auth
 import Login from '@/pages/Login';
@@ -66,11 +71,14 @@ import { CultureModule } from '@/modules/culture';
 import AdminDashboard from '@/pages/AdminDashboard';
 import ApuradorDashboard from '@/pages/ApuradorDashboard';
 import EditProfile from '@/pages/EditProfile';
+import ProfileSetupScreen from '@/pages/ProfileSetupScreen';
+import BusinessProfileSetupScreen from '@/pages/BusinessProfileSetupScreen';
 import NotificationSettings from '@/pages/NotificationSettings';
 import PrivacySettings from '@/pages/PrivacySettings';
 import PublicProfile from '@/pages/PublicProfile';
 import EditPost from '@/pages/EditPost';
 import SuggestScreen from '@/pages/SuggestScreen';
+import { onboardingStorage } from '@/hooks/useOnboardingState';
 // Approver legacy removido — usar ApuradorDashboard
 
 // Types
@@ -220,9 +228,14 @@ function MapPostDetail({
     province:       postData.province ?? pin.provincia,
     location:       postData.location ?? { latitude: pin.lat, longitude: pin.lng },
     author: postData.author
-      ? { id: postData.author.id, name: postData.author.name, avatar: postData.author.avatar, type: postData.author.role ?? 'tourist' }
-      : pin.author
-        ? { id: pin.author.id, name: pin.author.name, avatar: pin.author.avatar, type: 'tourist' }
+      ? { 
+          id: postData.author.id, 
+          name: postData.author.name, 
+          avatar: postData.author.avatar, 
+          type: postData.author.role || postData.author.type || '' 
+        }
+      : pin.author && (pin.author.role || pin.author.type)
+        ? { id: pin.author.id, name: pin.author.name, avatar: pin.author.avatar, type: (pin.author.role || pin.author.type)! }
         : { id: '', name: 'Anónimo', avatar: undefined, type: 'tourist' },
   };
 
@@ -291,9 +304,37 @@ function AppContent() {
   const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('home');
   const [homeRefreshKey, setHomeRefreshKey] = useState(0);
+
+  // ── Configuração inicial de perfil (após cadastro) ────────────────────────
+  // true  → mostrar ecrã de configuração inicial (rota exclusiva do registo)
+  // false → fluxo normal da app
+  const [showInitialSetup, setShowInitialSetup] = useState(false);
   
   // Estado de acesso negado
   const [accessDenied, setAccessDenied] = useState<string | null>(null);
+
+  // ── Acesso público (modo visitante) ───────────────────────────────────────
+  // showAuthOverlay=true → ecrã de login/registo sobreposto à app
+  // isGuestMode=true     → visitante não autenticado a navegar livremente
+  const [showAuthOverlay, setShowAuthOverlay] = useState(false);
+  const isGuestMode = !isAuthenticated;
+
+  // Ações para abrir o ecrã de auth a partir do modal de prompt
+  const openLoginFromPrompt = useCallback(() => {
+    setAuthScreen('login');
+    setShowAuthOverlay(true);
+  }, []);
+  const openRegisterFromPrompt = useCallback(() => {
+    setAuthScreen('register');
+    setShowAuthOverlay(true);
+  }, []);
+
+  // Quando o utilizador autentica, fechar o overlay de auth
+  useEffect(() => {
+    if (isAuthenticated && showAuthOverlay) {
+      setShowAuthOverlay(false);
+    }
+  }, [isAuthenticated, showAuthOverlay]);
 
   // Navigation State
   const [selectedLocal, setSelectedLocal] = useState<Local | null>(null);
@@ -318,6 +359,25 @@ function AppContent() {
   const [selectedAuthor, setSelectedAuthor] = useState<{ id: string; name: string; avatar?: string; type: string } | null>(null);
   const [showCulture, setShowCulture] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // ── Estado Global de Pesquisa Centralizada ────────────────────────────────
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [globalSearchContext, setGlobalSearchContext] = useState<'home' | 'map' | 'favorites' | 'culture-home' | 'culture-heritage' | 'profile'>('home');
+  const [cultureViewType, setCultureViewType] = useState<'home' | 'list' | 'detail'>('home');
+
+  // Actualizar contexto de pesquisa baseado no tab activo
+  useEffect(() => {
+    if (showCulture) {
+      setGlobalSearchContext(cultureViewType === 'home' ? 'culture-home' : 'culture-heritage');
+    } else if (activeTab === 'map') {
+      setGlobalSearchContext('map');
+    } else if (activeTab === 'explore') {
+      setGlobalSearchContext('favorites');
+    } else {
+      // Profile usa a pesquisa do home (não tem pesquisa própria)
+      setGlobalSearchContext('home');
+    }
+  }, [activeTab, showCulture, cultureViewType]);
 
   /**
    * Sub-fluxo de sugestão — apenas para LOCAL_BUSINESS no tab 'add'.
@@ -439,10 +499,18 @@ function AppContent() {
     setSelectedAuthor(null);
     setAuthScreen('login');  // garante que o destino é sempre Login, independentemente de como o utilizador entrou
     setActiveTab('home');
+    setShowAuthOverlay(false);
   };
 
-  // Handle tab change
+  // Handle tab change — tabs privados requerem autenticação
   const handleTabChange = (tab: TabType) => {
+    // Tabs que requerem autenticação
+    const privateTabs: TabType[] = ['explore', 'add', 'profile'];
+    if (!isAuthenticated && privateTabs.includes(tab)) {
+      setAuthScreen('login');
+      setShowAuthOverlay(true);
+      return;
+    }
     if (tab === 'culture') {
       setShowCulture(true);
       return;
@@ -571,14 +639,15 @@ function AppContent() {
     <Onboarding onComplete={() => { setShowOnboarding(false); }} />
   );
 
-  // ── AUTH SCREENS (app normal) — sem tema, sempre claro ─────────────────────
+  // ── AUTH SCREENS (app normal) — apresentados como overlay sobre a app pública ──
+  // Quando showAuthOverlay=true, a app fica por baixo e o ecrã de auth sobrepõe-se.
+  // Isto permite que o visitante regresse ao ponto onde estava após autenticar.
   // NOTA: os wrappers NÃO podem usar transform/opacity no motion.div directamente
   // pois isso criaria um novo stacking context que confina os `position:fixed`
-  // das imagens de fundo dentro de cada tela. Usamos um div wrapper sem estilo
-  // e deixamos cada tela gerir a sua própria animação internamente.
-  if (!isAuthenticated) {
+  // das imagens de fundo. Usamos um div wrapper sem estilo.
+  if (!isAuthenticated && showAuthOverlay) {
     return (
-      <div style={{ position: 'fixed', inset: 0, zIndex: 0 }}>
+      <div style={{ position: 'fixed', inset: 0, zIndex: 100 }}>
         <AnimatePresence mode="wait">
           {authScreen === 'login' && (
             <div key="login" style={{ position: 'absolute', inset: 0 }}>
@@ -586,13 +655,20 @@ function AppContent() {
                 onLogin={() => { /* tratado no useEffect de role */ }}
                 onRegister={() => setAuthScreen('register')}
                 onForgotPassword={() => setAuthScreen('forgot')}
+                onBack={isGuestMode ? () => setShowAuthOverlay(false) : undefined}
               />
             </div>
           )}
           {authScreen === 'register' && (
             <div key="register" style={{ position: 'absolute', inset: 0 }}>
               <Register
-                onRegister={() => setActiveTab('home')}
+                onRegister={() => {
+                  // Fechar overlay e encaminhar para a configuração inicial
+                  // (nunca directamente para Home após um novo registo)
+                  setShowAuthOverlay(false);
+                  setShowInitialSetup(true);
+                  setActiveTab('home');
+                }}
                 onBack={() => setAuthScreen('login')}
                 onOTPRequired={(email) => { setVerifyEmail(email); setAuthScreen('verify'); }}
               />
@@ -614,7 +690,55 @@ function AppContent() {
     );
   }
 
+  // ── CONFIGURAÇÃO INICIAL DE PERFIL ─────────────────────────────────────────
+  // Apresentada exclusivamente após o primeiro registo bem-sucedido.
+  // Condições de entrada:
+  //   1. Utilizador autenticado (registo concluído com tokens em memória)
+  //   2. showInitialSetup=true (activado pelo onRegister callback)
+  //   3. Onboarding ainda não marcado como concluído para este userId
+  // O ecrã é dismissível via «Guardar e continuar» ou «Pular por agora».
+  if (isAuthenticated && showInitialSetup && user && !onboardingStorage.isDone(user.id)) {
+    const handleSetupDone = () => {
+      onboardingStorage.markDone(user.id);
+      setShowInitialSetup(false);
+      setActiveTab('home');
+    };
+    const handleSetupBack = () => {
+      // Voltar ao login/registo não faz sentido após a conta já ter sido criada —
+      // encaminhar simplesmente para Home (mesma acção que Pular)
+      handleSetupDone();
+    };
+
+    const isBusiness = user.role === 'local_business' || user.role === 'business' || user.type === 'business';
+    const isCurator = user.role === 'guide' || user.role === 'curator' || user.type === 'curator';
+
+    return (
+      <AppShell>
+        {isBusiness ? (
+          <BusinessProfileSetupScreen
+            isInitialSetup
+            onDone={handleSetupDone}
+            onBack={handleSetupBack}
+          />
+        ) : (
+          <ProfileSetupScreen
+            isInitialSetup
+            onDone={handleSetupDone}
+            onBack={handleSetupBack}
+          />
+        )}
+      </AppShell>
+    );
+  }
+
+  // Se showInitialSetup=true mas o onboarding já estava marcado (userId já completou
+  // o setup antes), o bloco acima não renderiza e chegamos aqui com showInitialSetup=true.
+  // Não chamamos setShowInitialSetup dentro do render — a condição acima simplesmente
+  // não corresponde e a app renderiza normalmente. O flag será limpo na próxima interacção.
+
   // ── MAIN APP — envolvido em AppShell para aplicar data-theme ───────────────
+  // Visitantes não autenticados vêem a app pública normalmente.
+  // showAuthOverlay=false significa que o visitante está a navegar livremente.
   return (
     <AppShell>
       {/* ── DESKTOP LAYOUT ─────────────────────────────────────────────────── */}
@@ -625,15 +749,22 @@ function AppContent() {
           const collapsed = sidebarCollapsed;
           const setCollapsed = setSidebarCollapsed;
           const W = collapsed ? 64 : 240;
+          
+          // Detecta preferência de movimento reduzido
+          const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          
           return (
             <motion.aside
               animate={{ width: W }}
-              transition={{ type: 'spring', damping: 28, stiffness: 260 }}
+              transition={{
+                duration: prefersReducedMotion ? 0.15 : 0.38,
+                ease: [0.32, 0.72, 0, 1], // cubic-bezier suave e profissional
+              }}
               className="fixed left-0 top-0 h-full z-40 flex flex-col overflow-hidden group"
               style={{
                 background: isDark
-                  ? 'rgba(26,29,39,0.98)'
-                  : 'rgba(255,255,255,0.97)',
+                  ? 'linear-gradient(165deg, rgba(26,29,39,0.98) 0%, rgba(20,23,31,0.99) 100%)'
+                  : 'linear-gradient(165deg, rgba(255,255,255,0.98) 0%, rgba(248,250,252,0.97) 100%)',
                 backdropFilter: 'blur(24px)',
                 borderRight: isDark
                   ? '1px solid rgba(255,255,255,0.06)'
@@ -642,66 +773,84 @@ function AppContent() {
                   ? '4px 0 24px rgba(0,0,0,0.3)'
                   : '4px 0 24px rgba(0,0,0,0.04)',
                 fontFamily: 'Inter, sans-serif',
+                willChange: 'width',
               }}
             >
               {/* Topo: Logo + Txopela Tour (fora do home) + Hamburger */}
-              <div className="flex items-center px-4 pt-4 pb-3"
-                style={{ justifyContent: collapsed ? 'center' : 'space-between' }}>
-
-                {/* EXPANDIDO */}
-                {!collapsed && (
-                  <>
-                    {/* Logo + texto + botão fechar — gap uniforme entre os 3 */}
-                    <div className="flex items-center gap-2.5 flex-1">
-                      <div className="w-10 h-10 rounded-2xl overflow-hidden flex-shrink-0 shadow-sm">
-                        <img src="/images/Logo2.png" alt="Txopela Tour" className="w-full h-full object-contain" />
-                      </div>
-                      {/* Texto — visível fora do home, invisível no home (mantém espaço) */}
-                      <span
-                        className="text-lg font-black whitespace-nowrap leading-normal flex-1"
-                        style={{
-                          fontFamily: 'Pacifico, cursive',
-                          color: '#0077B6',
-                          opacity: (activeTab === 'home' && !showCulture) ? 0 : 1,
-                          transition: 'opacity 0.2s',
-                        }}
-                      >
-                        Txopela Tour
-                      </span>
-
-                      {/* Seta fechar (aponta à esquerda ««) */}
-                      <button
-                        onClick={() => setCollapsed(true)}
-                        className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 transition-colors flex-shrink-0"
-                        title="Fechar barra lateral"
-                      >
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="11 18 5 12 11 6" />
-                          <polyline points="17 18 11 12 17 6" />
-                        </svg>
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {/* COLAPSADO: logo + botão abrir sempre visível no hover */}
-                {collapsed && (
-                  <div className="relative w-10 h-10 group/logo">
-                    <div className="w-10 h-10 rounded-2xl overflow-hidden shadow-sm transition-opacity duration-200 group-hover/logo:opacity-0 pointer-events-none">
-                      <img src="/images/Logo2.png" alt="Txopela Tour" className="w-full h-full object-contain" />
-                    </div>
+              <div 
+                className="flex items-center px-4 pt-4 pb-3"
+                style={{ 
+                  justifyContent: 'center',
+                  minHeight: 58, // Altura fixa para evitar saltos
+                }}
+              >
+                {/* Logo fixo — sempre presente */}
+                <div 
+                  className="w-10 h-10 rounded-2xl overflow-hidden flex-shrink-0 shadow-sm relative"
+                >
+                  <img src="/images/Logo2.png" alt="Txopela Tour" className="w-full h-full object-contain" />
+                  
+                  {/* Botão abrir (hover sobre toda a navbar quando colapsada) */}
+                  {collapsed && (
                     <button
                       onClick={() => setCollapsed(false)}
-                      className="absolute inset-0 flex items-center justify-center rounded-full opacity-0 group-hover/logo:opacity-100 transition-all duration-200 hover:bg-gray-100"
+                      className="absolute inset-0 flex items-center justify-center rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-200"
                       title="Abrir barra lateral"
+                      style={{
+                        background: isDark 
+                          ? 'rgba(42,48,60,0.95)' 
+                          : 'rgba(248,250,252,0.95)',
+                        backdropFilter: 'blur(8px)',
+                      }}
                     >
                       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                         <polyline points="7 18 13 12 7 6" />
                         <polyline points="13 18 19 12 13 6" />
                       </svg>
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
+
+                {/* Texto e botão fechar — apenas quando expandido */}
+                <AnimatePresence mode="wait">
+                  {!collapsed && (
+                    <motion.div
+                      key="header-expanded"
+                      initial={{ 
+                        opacity: 0, 
+                        x: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : -8,
+                      }}
+                      animate={{ 
+                        opacity: 1, 
+                        x: 0,
+                      }}
+                      exit={{ 
+                        opacity: 0, 
+                        x: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : -4,
+                      }}
+                      transition={{ 
+                        duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.15 : 0.32,
+                        ease: [0.32, 0.72, 0, 1],
+                      }}
+                      className="flex items-center gap-2.5 flex-1 ml-2.5"
+                    >
+                      {/* Botão fechar */}
+                      <button
+                        onClick={() => setCollapsed(true)}
+                        className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 flex-shrink-0 ml-auto"
+                        title="Fechar barra lateral"
+                        style={{
+                          transition: 'background-color 0.2s ease',
+                        }}
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="11 18 5 12 11 6" />
+                          <polyline points="17 18 11 12 17 6" />
+                        </svg>
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               {/* Divider */}
@@ -743,7 +892,7 @@ function AppContent() {
                       label: 'Favoritos',
                       onClick: () => { setShowCulture(false); handleTabChange('explore'); },
                       isActive: () => !showCulture && activeTab === 'explore',
-                      icon: (a) => <svg width="18" height="18" viewBox="0 0 24 24" fill={a ? '#0077B6' : 'none'} stroke={a ? '#0077B6' : '#64748B'} strokeWidth={a ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>,
+                      icon: (a) => <svg width="18" height="18" viewBox="0 0 24 24" fill={a ? '#0077B6' : 'none'} stroke={a ? '#0077B6' : '#64748B'} strokeWidth={a ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>,
                     },
                     {
                       key: 'profile',
@@ -758,15 +907,17 @@ function AppContent() {
                     <>
                       {allItems.map(item => {
                         const active = item.isActive();
+                        const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                        
                         return (
                           <motion.button key={item.key}
                             onClick={item.onClick}
-                            whileTap={{ scale: 0.97 }}
+                            whileTap={{ scale: 0.98 }}
                             title={collapsed ? item.label : undefined}
-                            className="w-full flex items-center rounded-xl transition-all"
+                            className="w-full flex items-center rounded-xl"
                             style={{
-                              gap: collapsed ? 0 : 12,
-                              padding: collapsed ? '10px 0' : '10px 12px',
+                              gap: 12,
+                              padding: '10px 12px',
                               justifyContent: collapsed ? 'center' : 'flex-start',
                               background: active
                                 ? (isDark ? 'rgba(56,189,248,0.12)' : 'rgba(0,119,182,0.1)')
@@ -775,17 +926,50 @@ function AppContent() {
                                 ? (isDark ? '#38BDF8' : '#0077B6')
                                 : (isDark ? '#6B7A99' : '#475569'),
                               fontWeight: active ? 600 : 500,
+                              transition: 'background-color 0.2s ease, color 0.2s ease',
+                              height: 38,
                             }}>
-                            <span className="flex-shrink-0">{item.icon(active)}</span>
-                            <AnimatePresence>
+                            {/* Ícone com largura fixa */}
+                            <span 
+                              className="flex-shrink-0" 
+                              style={{ 
+                                width: 18, 
+                                height: 18, 
+                                display: 'flex', 
+                                alignItems: 'center', 
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {item.icon(active)}
+                            </span>
+                            
+                            {/* Label com animação suave */}
+                            <AnimatePresence mode="wait">
                               {!collapsed && (
                                 <motion.span
                                   key={`${item.key}-label`}
-                                  initial={{ opacity: 0, width: 0 }}
-                                  animate={{ opacity: 1, width: 'auto' }}
-                                  exit={{ opacity: 0, width: 0 }}
-                                  transition={{ duration: 0.18 }}
-                                  className="text-sm whitespace-nowrap overflow-hidden">
+                                  initial={{ 
+                                    opacity: 0, 
+                                    x: prefersReducedMotion ? 0 : -8,
+                                  }}
+                                  animate={{ 
+                                    opacity: 1, 
+                                    x: 0,
+                                  }}
+                                  exit={{ 
+                                    opacity: 0, 
+                                    x: prefersReducedMotion ? 0 : -4,
+                                  }}
+                                  transition={{ 
+                                    duration: prefersReducedMotion ? 0.15 : 0.32,
+                                    ease: [0.32, 0.72, 0, 1],
+                                  }}
+                                  className="text-sm whitespace-nowrap"
+                                  style={{ 
+                                    overflow: 'hidden',
+                                    display: 'block',
+                                  }}
+                                >
                                   {item.label}
                                 </motion.span>
                               )}
@@ -798,61 +982,221 @@ function AppContent() {
                       <div className="my-2 mx-1" style={{ height: 1, background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }} />
 
                       {/* Sugerir local / serviço */}
-                      <motion.button onClick={() => { setShowCulture(false); handleTabChange('add'); }} whileTap={{ scale: 0.97 }}
+                      <motion.button 
+                        onClick={() => { setShowCulture(false); handleTabChange('add'); }} 
+                        whileTap={{ scale: 0.98 }}
                         title={collapsed ? sugerirLabel : undefined}
                         className="w-full flex items-center rounded-xl text-white"
                         style={{
-                          gap: collapsed ? 0 : 10,
-                          padding: collapsed ? '10px 0' : '10px 12px',
+                          gap: 10,
+                          padding: '10px 12px',
                           justifyContent: collapsed ? 'center' : 'flex-start',
                           background: 'linear-gradient(135deg, #0F4C2A 0%, #1B7A45 100%)',
                           boxShadow: '0 2px 10px rgba(15,76,42,0.3)',
-                        }}>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                          <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-                        </svg>
-                        {!collapsed && (
-                          <motion.span
-                            key="sugerir-label"
-                            initial={{ opacity: 0, width: 0 }}
-                            animate={{ opacity: 1, width: 'auto' }}
-                            exit={{ opacity: 0, width: 0 }}
-                            transition={{ duration: 0.18 }}
-                            className="text-sm font-semibold whitespace-nowrap">
-                            {sugerirLabel}
-                          </motion.span>
-                        )}
+                          transition: 'box-shadow 0.2s ease',
+                          height: 38, // Altura fixa
+                        }}
+                      >
+                        {/* Ícone com largura fixa */}
+                        <span 
+                          style={{ 
+                            width: 16, 
+                            height: 16, 
+                            display: 'flex', 
+                            alignItems: 'center', 
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                          </svg>
+                        </span>
+                        
+                        {/* Label com animação */}
+                        <AnimatePresence mode="wait">
+                          {!collapsed && (
+                            <motion.span
+                              key="sugerir-label"
+                              initial={{ 
+                                opacity: 0, 
+                                x: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : -8,
+                              }}
+                              animate={{ 
+                                opacity: 1, 
+                                x: 0,
+                              }}
+                              exit={{ 
+                                opacity: 0, 
+                                x: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : -4,
+                              }}
+                              transition={{ 
+                                duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.15 : 0.32,
+                                ease: [0.32, 0.72, 0, 1],
+                              }}
+                              className="text-sm font-semibold whitespace-nowrap"
+                              style={{ 
+                                overflow: 'hidden',
+                                display: 'block',
+                              }}
+                            >
+                              {sugerirLabel}
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
                       </motion.button>
                     </>
                   );
                 })()}
               </nav>
 
-              {/* Bottom — logout */}
+              {/* Bottom — logout ou login para visitantes */}
               <div className="px-2 pb-5 pt-2" style={{ borderTop: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid rgba(0,0,0,0.05)' }}>
-                <motion.button onClick={handleLogout} whileTap={{ scale: 0.97 }}
-                  title={collapsed ? 'Sair' : undefined}
-                  className="w-full flex items-center rounded-xl hover:bg-red-50 transition-all"
-                  style={{
-                    gap: collapsed ? 0 : 12,
-                    padding: collapsed ? '10px 0' : '10px 12px',
-                    justifyContent: collapsed ? 'center' : 'flex-start',
-                  }}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#DC2626" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
-                  </svg>
-                  {!collapsed && (
-                    <motion.span
-                      key="logout-label"
-                      initial={{ opacity: 0, width: 0 }}
-                      animate={{ opacity: 1, width: 'auto' }}
-                      exit={{ opacity: 0, width: 0 }}
-                      transition={{ duration: 0.18 }}
-                      className="text-sm font-bold whitespace-nowrap" style={{ color: '#DC2626' }}>
-                      Sair
-                    </motion.span>
-                  )}
-                </motion.button>
+                {isAuthenticated ? (
+                  <motion.button 
+                    onClick={handleLogout} 
+                    whileTap={{ scale: 0.98 }}
+                    title={collapsed ? 'Sair' : undefined}
+                    className="w-full flex items-center rounded-xl hover:bg-red-50"
+                    style={{
+                      gap: 12,
+                      padding: '10px 12px',
+                      justifyContent: collapsed ? 'center' : 'flex-start',
+                      transition: 'background-color 0.2s ease',
+                      height: 38,
+                    }}
+                  >
+                    {/* Ícone com largura fixa */}
+                    <span 
+                      style={{ 
+                        width: 16, 
+                        height: 16, 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#DC2626" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+                      </svg>
+                    </span>
+                    
+                    {/* Label */}
+                    <AnimatePresence mode="wait">
+                      {!collapsed && (
+                        <motion.span 
+                          key="logout-label" 
+                          initial={{ 
+                            opacity: 0, 
+                            x: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : -8,
+                          }}
+                          animate={{ 
+                            opacity: 1, 
+                            x: 0,
+                          }}
+                          exit={{ 
+                            opacity: 0, 
+                            x: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : -4,
+                          }}
+                          transition={{ 
+                            duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.15 : 0.32,
+                            ease: [0.32, 0.72, 0, 1],
+                          }}
+                          className="text-sm font-bold whitespace-nowrap" 
+                          style={{ 
+                            color: '#DC2626',
+                            overflow: 'hidden',
+                            display: 'block',
+                          }}
+                        >
+                          Sair
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </motion.button>
+                ) : (
+                  /* Visitante — pill outline glass */
+                  <motion.button
+                    onClick={openLoginFromPrompt}
+                    whileHover={{
+                      scale: 1.02,
+                      background: isDark ? 'rgba(21,128,61,0.14)' : 'rgba(21,128,61,0.08)',
+                    }}
+                    whileTap={{ scale: 0.96 }}
+                    title={collapsed ? "Entrar" : undefined}
+                    className="w-full flex items-center font-black"
+                    style={{
+                      gap: 8,
+                      padding: '11px 20px',
+                      justifyContent: collapsed ? 'center' : 'flex-start',
+                      borderRadius: 100,
+                      fontSize: 13,
+                      letterSpacing: '0.02em',
+                      color: isDark ? '#4ade80' : '#166534',
+                      background: isDark ? 'rgba(21,128,61,0.07)' : 'rgba(21,128,61,0.05)',
+                      border: `1.5px solid ${isDark ? 'rgba(74,222,128,0.30)' : 'rgba(22,101,52,0.25)'}`,
+                      backdropFilter: 'blur(8px)',
+                      transition: 'background-color 0.2s ease, border-color 0.2s ease',
+                      height: 40,
+                    }}
+                  >
+                    {/* Ícone com largura fixa */}
+                    <span
+                      style={{ 
+                        width: 17, 
+                        height: 15, 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <svg
+                        width="17" height="15" viewBox="0 0 27 24"
+                        fill="none" stroke="currentColor" strokeWidth="2.3"
+                        strokeLinecap="round" strokeLinejoin="round"
+                      >
+                        <path d="M16 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
+                        <circle cx="10" cy="7" r="4"/>
+                        <line x1="23" y1="8" x2="23" y2="14"/>
+                        <line x1="26" y1="11" x2="20" y2="11"/>
+                      </svg>
+                    </span>
+
+                    {/* Label */}
+                    <AnimatePresence mode="wait">
+                      {!collapsed && (
+                        <motion.span
+                          key="entrar-label"
+                          initial={{ 
+                            opacity: 0, 
+                            x: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : -8,
+                          }}
+                          animate={{ 
+                            opacity: 1, 
+                            x: 0,
+                          }}
+                          exit={{ 
+                            opacity: 0, 
+                            x: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : -4,
+                          }}
+                          transition={{ 
+                            duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.15 : 0.32,
+                            ease: [0.32, 0.72, 0, 1],
+                          }}
+                          className="whitespace-nowrap"
+                          style={{ 
+                            overflow: 'hidden',
+                            display: 'block',
+                          }}
+                        >
+                          Entrar
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </motion.button>
+                )}
               </div>
             </motion.aside>
           );
@@ -861,10 +1205,24 @@ function AppContent() {
         {/* Main content */}
         <motion.main
           animate={{ marginLeft: sidebarCollapsed ? 64 : 240 }}
-          transition={{ type: 'spring', damping: 28, stiffness: 260 }}
+          transition={{ 
+            duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.15 : 0.38,
+            ease: [0.32, 0.72, 0, 1],
+          }}
           className={activeTab === 'map' && !mapDetail ? 'flex-1 h-screen overflow-hidden relative' : 'flex-1 min-h-screen overflow-y-auto relative'}
           style={{ '--sidebar-w': `${sidebarCollapsed ? 64 : 240}px` } as React.CSSProperties}
         >
+          {/* Header Unificado - Mobile, Tablet e Desktop */}
+          {/* Escondido quando activeTab === 'profile' OU selectedAuthor (PublicProfile) para integração com capa */}
+          {!showSettings && !showEditProfile && !showNotificationSettings && !showPrivacySettings && !mapDetail && activeTab !== 'add' && activeTab !== 'profile' && !selectedAuthor && (
+            <MobileHeader 
+              searchContext={globalSearchContext}
+              searchQuery={globalSearchQuery}
+              onSearchChange={(query) => setGlobalSearchQuery(query)}
+              onAIClick={() => setShowChatbot(true)}
+            />
+          )}
+          
           <AnimatePresence mode="wait">
             {!selectedLocal && !showFavorites && !showNotifications && !showChatbot && !showSmartSearch && !showSettings && !showEditProfile && !showProfileView && !showNotificationSettings && !showPrivacySettings && !showBookings && !bookingLocal && !showChat && !selectedAuthor && !showCulture && !showAddPost && !editPostId && !mapDetail && activeTab !== 'add' && (
               <motion.div
@@ -875,8 +1233,8 @@ function AppContent() {
                 transition={{ duration: 0.2, ease: 'easeOut' }}
               >
                 {activeTab === 'home' && <Home refreshKey={homeRefreshKey} sidebarCollapsed={sidebarCollapsed} onLocalPress={handleLocalPress} onNotifications={() => setShowNotifications(true)} onChat={(query) => { if (query) setChatInitialQuery(query); setShowChatbot(true); }} onMyProfile={() => setActiveTab('profile')} onAuthorPress={(author) => setSelectedAuthor(author)} onEditPost={(postId) => setEditPostId(postId)} onCulture={() => setShowCulture(true)} />}
-                {activeTab === 'explore' && <Favorites onLocalPress={handleLocalPress} onNotifications={() => setShowNotifications(true)} onChat={() => setShowChatbot(true)} onAuthorPress={(author) => setSelectedAuthor(author)} />}
-                {activeTab === 'map' && <Map onLocalPress={handleLocalPress} onBack={() => setActiveTab('home')} newPostId={newPostId} onNewPostIdConsumed={() => setNewPostId(null)} onDetailPress={handleMapDetailPress} onAuthorPress={(author) => setSelectedAuthor(author)} />}
+                {activeTab === 'explore' && <Favorites searchQuery={globalSearchQuery} onLocalPress={handleLocalPress} onNotifications={() => setShowNotifications(true)} onChat={() => setShowChatbot(true)} onAuthorPress={(author) => setSelectedAuthor(author)} />}
+                {activeTab === 'map' && <Map searchQuery={globalSearchQuery} onLocalPress={handleLocalPress} onBack={() => setActiveTab('home')} newPostId={newPostId} onNewPostIdConsumed={() => setNewPostId(null)} onDetailPress={handleMapDetailPress} onAuthorPress={(author) => setSelectedAuthor(author)} />}
                 {activeTab === 'profile' && <Profile onSettings={() => setShowSettings(true)} onLocalPress={handleLocalPress} onLogout={handleLogout} onAddPost={() => setShowAddPost(true)} onEditProfile={() => setShowEditProfile(true)} onSuggest={() => setActiveTab('add')} />}
               </motion.div>
             )}
@@ -912,7 +1270,7 @@ function AppContent() {
                     />
                   )
                 ) : (
-                  /* Viajante / Morador local / Guia → só publicações, sem aprovação */
+                  /* Viajante / Guia → só publicações, sem aprovação */
                   <AddPost onSuccess={handleAddPostSuccess} onBack={() => setActiveTab('home')} />
                 )}
               </motion.div>
@@ -931,7 +1289,7 @@ function AppContent() {
             {bookingLocal && <motion.div key="booking-form" {...SCREEN_ANIM}><BookingForm local={bookingLocal} onBack={() => setBookingLocal(null)} onSuccess={() => { setBookingLocal(null); setShowBookings(true); }} /></motion.div>}
             {showChat && <motion.div key="chat" {...SCREEN_ANIM}><Chat onBack={() => setShowChat(false)} /></motion.div>}
             {selectedAuthor && <motion.div key="public-profile" {...SCREEN_ANIM}><PublicProfile author={selectedAuthor} onBack={() => setSelectedAuthor(null)} /></motion.div>}
-            {showCulture && <motion.div key="culture" className="absolute inset-0 bg-white overflow-y-auto" {...SCREEN_ANIM}><CultureModule onBack={() => setShowCulture(false)} onAuthorPress={(author) => { setShowCulture(false); setSelectedAuthor(author); }} /></motion.div>}
+            {showCulture && <motion.div key="culture" className="absolute inset-0 bg-white overflow-y-auto" {...SCREEN_ANIM}><CultureModule searchQuery={globalSearchQuery} onBack={() => setShowCulture(false)} onAuthorPress={(author) => { setShowCulture(false); setSelectedAuthor(author); }} onViewChange={setCultureViewType} /></motion.div>}
 
             {/* ── DETALHES DO MAPA — telas separadas, sem overlay ── */}
             {mapDetail && mapDetail.pinType === 'local' && (
@@ -979,6 +1337,17 @@ function AppContent() {
       {/* ── MOBILE LAYOUT ──────────────────────────────────────────────────── */}
       <div className={`md:hidden w-full shadow-xl ${activeTab === 'map' && !mapDetail ? 'h-screen overflow-hidden' : 'min-h-screen'}`}
         style={{ background: isDark ? '#0F1117' : '#ffffff' }}>
+        
+        {/* Header Global Persistente - Apenas Logo */}
+        {!showSettings && !showEditProfile && !showNotificationSettings && !showPrivacySettings && !mapDetail && (
+          <MobileHeader 
+            searchContext={globalSearchContext}
+            searchQuery={globalSearchQuery}
+            onSearchChange={(query) => setGlobalSearchQuery(query)}
+            onAIClick={() => setShowChatbot(true)}
+          />
+        )}
+
         <AnimatePresence mode="wait">
           {!selectedLocal && !showFavorites && !showNotifications && !showChatbot && !showSmartSearch && !showSettings && !showEditProfile && !showProfileView && !showNotificationSettings && !showPrivacySettings && !showBookings && !bookingLocal && !showChat && !selectedAuthor && !showCulture && !showAddPost && !editPostId && !mapDetail && activeTab !== 'add' && (
             <motion.div
@@ -1002,6 +1371,7 @@ function AppContent() {
               )}
               {activeTab === 'explore' && (
                 <Favorites
+                  searchQuery={globalSearchQuery}
                   onLocalPress={handleLocalPress}
                   onNotifications={() => setShowNotifications(true)}
                   onChat={() => setShowChatbot(true)}
@@ -1010,6 +1380,7 @@ function AppContent() {
               )}
               {activeTab === 'map' && (
                 <Map
+                  searchQuery={globalSearchQuery}
                   onLocalPress={handleLocalPress}
                   onBack={() => setActiveTab('home')}
                   newPostId={newPostId}
@@ -1083,7 +1454,7 @@ function AppContent() {
           {bookingLocal && <motion.div key="booking-form" {...SCREEN_ANIM}><BookingForm local={bookingLocal} onBack={() => setBookingLocal(null)} onSuccess={() => { setBookingLocal(null); setShowBookings(true); }} /></motion.div>}
           {showChat && <motion.div key="chat" {...SCREEN_ANIM}><Chat onBack={() => setShowChat(false)} /></motion.div>}
           {selectedAuthor && <motion.div key="public-profile" {...SCREEN_ANIM}><PublicProfile author={selectedAuthor} onBack={() => setSelectedAuthor(null)} /></motion.div>}
-          {showCulture && <motion.div key="culture" className="fixed inset-0 z-40 bg-white overflow-y-auto" style={{ paddingBottom: 'max(72px, env(safe-area-inset-bottom))' }} {...SCREEN_ANIM}><CultureModule onBack={() => setShowCulture(false)} onAuthorPress={(author) => { setShowCulture(false); setSelectedAuthor(author); }} /></motion.div>}
+          {showCulture && <motion.div key="culture" className="fixed inset-0 z-40 bg-white overflow-y-auto" style={{ paddingBottom: 'max(72px, env(safe-area-inset-bottom))' }} {...SCREEN_ANIM}><CultureModule searchQuery={globalSearchQuery} onBack={() => setShowCulture(false)} onAuthorPress={(author) => { setShowCulture(false); setSelectedAuthor(author); }} onViewChange={setCultureViewType} /></motion.div>}
 
           {/* ── DETALHES DO MAPA — telas separadas, sem overlay ── */}
           {mapDetail && mapDetail.pinType === 'local' && (
@@ -1128,9 +1499,15 @@ function AppContent() {
 
         {/* Bottom nav — mobile only */}
         {!selectedLocal && !showFavorites && !showNotifications && !showChatbot && !showSmartSearch && !showSettings && !showEditProfile && !showProfileView && !showNotificationSettings && !showPrivacySettings && !showBookings && !bookingLocal && !showChat && !selectedAuthor && !showAddPost && !editPostId && !mapDetail && activeTab !== 'add' && (
-          <BottomNav activeTab={showCulture ? 'culture' : activeTab} onTabChange={handleTabChange} addLabel="Sugerir" />
+          <BottomNav activeTab={showCulture ? 'culture' : activeTab} onTabChange={handleTabChange} addLabel="Sugerir" isGuest={isGuestMode} onGuestLogin={openLoginFromPrompt} />
         )}
       </div>
+
+      {/* ── Modal de autenticação para visitantes (todas as plataformas) ── */}
+      <AuthPromptModal
+        onLogin={openLoginFromPrompt}
+        onRegister={openRegisterFromPrompt}
+      />
     </AppShell>
   );
 }
@@ -1140,17 +1517,27 @@ function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <MapProvider>
-          <AppProvider>
-            <PostsProvider>
-              <FavoritesProvider>
-                <TourismProvider>
-                  <AppContent />
-                </TourismProvider>
-              </FavoritesProvider>
-            </PostsProvider>
-          </AppProvider>
-        </MapProvider>
+        <ShuffleProvider>
+          <NavigationHistoryProvider 
+            maxHistorySize={50}
+            debug={import.meta.env.DEV}
+            defaultFallback={{ path: '/home', label: 'Início' }}
+          >
+            <MapProvider>
+              <AppProvider>
+                <AuthPromptProvider>
+                  <PostsProvider>
+                    <FavoritesProvider>
+                      <TourismProvider>
+                        <AppContent />
+                      </TourismProvider>
+                    </FavoritesProvider>
+                  </PostsProvider>
+                </AuthPromptProvider>
+              </AppProvider>
+            </MapProvider>
+          </NavigationHistoryProvider>
+        </ShuffleProvider>
       </AuthProvider>
     </ThemeProvider>
   );

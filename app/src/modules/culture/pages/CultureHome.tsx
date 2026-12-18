@@ -9,6 +9,8 @@ import { useScrollTop } from '@/hooks/useScrollTop';
 import { useTheme } from '@/context/ThemeContext';
 
 interface CultureHomeProps {
+  /** Query de pesquisa vinda do header centralizado */
+  searchQuery?: string;
   onBack: () => void;
   onProvinceSelect: (province: ProvinceInfo) => void;
 }
@@ -74,7 +76,7 @@ function GeometricPattern() {
   );
 }
 
-export default function CultureHome({ onBack, onProvinceSelect }: CultureHomeProps) {
+export default function CultureHome({ searchQuery = '', onBack, onProvinceSelect }: CultureHomeProps) {
   useScrollTop();
   const { isDark } = useTheme();
   const dm = {
@@ -89,7 +91,7 @@ export default function CultureHome({ onBack, onProvinceSelect }: CultureHomePro
   };
   const [provinces, setProvinces] = useState<ProvinceInfo[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  // Removido: search state - agora usa searchQuery do header centralizado
   const [hoveredProvince, setHoveredProvince] = useState<ProvinceInfo | null>(null);
   const [showMozambique, setShowMozambique] = useState(false);
 
@@ -101,8 +103,8 @@ export default function CultureHome({ onBack, onProvinceSelect }: CultureHomePro
   }, []);
 
   const filtered = provinces.filter(p =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    p.description.toLowerCase().includes(search.toLowerCase())
+    p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    p.description.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const defaultFeatured = filtered.find(p => p.id === 'inhambane') ?? filtered[0];
@@ -127,39 +129,26 @@ export default function CultureHome({ onBack, onProvinceSelect }: CultureHomePro
 
   return (
     <motion.div
-      className="min-h-screen pb-20 md:pb-4"
-      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+      className="min-h-screen pb-4 md:pb-4"
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif', paddingTop: '58px' }}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 6 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}
     >
-      {/* ── HEADER ─────────────────────────────────────────────────────── */}
-      <div className="bg-white px-5 pt-4 pb-3 relative overflow-hidden">
-        <div className="absolute top-0 right-0 pointer-events-none"><GeometricPattern /></div>
-
-        <div className="relative z-10 flex items-center bg-white rounded-2xl shadow-lg px-4 py-3 gap-2">
-          <Search size={17} className="text-gray-400 flex-shrink-0" />
-          <input type="text" placeholder="Pesquisar províncias ou patrimónios..."
-            value={search} onChange={e => setSearch(e.target.value)}
-            className="flex-1 text-sm bg-transparent focus:outline-none"
-            style={{ color: '#1A1A1A', fontFamily: 'Nunito, sans-serif' }} />
-        </div>
-      </div>
-
       {/* ── BODY ───────────────────────────────────────────────────────── */}
-      <div className="px-4 pt-3 space-y-3 max-w-5xl mx-auto">
+      <div className="px-4 pt-3 pb-3 space-y-3 max-w-5xl mx-auto">
         {isLoading ? <LoadingSkeleton /> : (
           <>
             {/* ── HERO ─────────────────────────────────────────────────── */}
             {featured && (
               <div className="flex gap-3 items-stretch">
-                {/* Foto hero */}
+                {/* Foto hero com card verde integrado no canto inferior direito */}
                 <motion.div
                   whileTap={{ scale: 0.98 }}
                   onClick={() => isMozambique ? setShowMozambique(true) : onProvinceSelect(featured)}
                   className="relative overflow-hidden rounded-2xl cursor-pointer flex-1"
-                  style={{ minHeight: 255 }}
+                  style={{ minHeight: 320 }}
                   initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.06 }}
                 >
@@ -169,73 +158,89 @@ export default function CultureHome({ onBack, onProvinceSelect }: CultureHomePro
                   <div className="absolute inset-0"
                     style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.25) 55%, transparent 100%)' }} />
 
-                  {/* Badge dinâmica */}
-                  <AnimatePresence mode="wait">
-                    <motion.div key={badge}
-                      initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.9 }} transition={{ duration: 0.2, ease: 'easeOut' }}
-                      className="absolute top-3 right-3 flex items-center gap-1.5 px-3 py-1.5 rounded-full"
-                      style={{ background: 'rgba(27,94,59,0.92)', backdropFilter: 'blur(6px)' }}>
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
-                        <path d="M3 22V8l9-6 9 6v14"/><path d="M9 22V12h6v10"/>
-                      </svg>
-                      <span className="text-white text-[11px] font-black">{badge}</span>
-                    </motion.div>
-                  </AnimatePresence>
-
-                  {/* Info inferior */}
-                  <div className="absolute bottom-0 left-0 right-0 p-4">
+                  {/* Badge dinâmica no topo direito — Translúcido e animação suave */}
+                  <motion.div 
+                    className="absolute top-3 right-3 flex items-center gap-1.5 px-3 py-1.5 rounded-full"
+                    style={{ 
+                      background: 'rgba(27, 94, 59, 0.15)',
+                      backdropFilter: 'blur(12px)',
+                      WebkitBackdropFilter: 'blur(12px)',
+                      boxShadow: '0 2px 8px rgba(27, 94, 59, 0.2)',
+                      border: '1px solid rgba(255, 255, 255, 0.25)'
+                    }}
+                  >
+                    {/* Ícone casa — estático */}
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+                      <path d="M3 22V8l9-6 9 6v14"/><path d="M9 22V12h6v10"/>
+                    </svg>
+                    {/* Texto badge — apenas este anima */}
                     <AnimatePresence mode="wait">
-                      <motion.div key={featured.id}
-                        initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
-                        <p className="text-white/85 text-sm leading-snug mb-3">
-                          {featured.culturalDescription}.
-                        </p>
-                      </motion.div>
+                      <motion.span
+                        key={badge}
+                        initial={{ opacity: 0, y: -3 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 3 }}
+                        transition={{ duration: 0.15, ease: 'easeInOut' }}
+                        className="text-white text-[11px] font-black"
+                      >
+                        {badge}
+                      </motion.span>
                     </AnimatePresence>
+                  </motion.div>
+
+                  {/* Layout inferior: Botão esquerdo + Card verde direito */}
+                  <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3">
+                    {/* Botão esquerdo: Conhecer Moçambique / Explorar — Glassmorphism Translúcido */}
                     <motion.button whileTap={{ scale: 0.95 }}
                       onClick={e => { e.stopPropagation(); isMozambique ? setShowMozambique(true) : onProvinceSelect(featured); }}
                       className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-black"
-                      style={{ background: 'white', color: '#1A1A1A' }}>
+                      style={{ 
+                        background: 'rgba(255, 255, 255, 0.15)',
+                        backdropFilter: 'blur(12px)',
+                        WebkitBackdropFilter: 'blur(12px)',
+                        boxShadow: '0 4px 16px rgba(0, 0, 0, 0.2)',
+                        border: '1px solid rgba(255, 255, 255, 0.25)',
+                        color: '#FFFFFF'
+                      }}>
                       {isMozambique ? 'Conhecer Moçambique' : `Explorar ${featured.name}`}
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                         <path d="M7 17L17 7M17 7H7M17 7V17" />
                       </svg>
                     </motion.button>
-                  </div>
-                </motion.div>
-
-                {/* Card lateral */}
-                <motion.div
-                  initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.12 }}
-                  className="flex flex-col justify-center rounded-2xl p-4 w-44 flex-shrink-0"
-                  style={{ background: '#EEF7F0' }}
-                >
-                  <div className="w-10 h-10 rounded-full flex items-center justify-center mb-3"
-                    style={{ background: 'white' }}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1B5E3B" strokeWidth="1.8">
-                      <path d="M3 22V8l9-6 9 6v14"/><path d="M9 22V12h6v10"/>
-                    </svg>
-                  </div>
-                  <AnimatePresence mode="wait">
-                    <motion.div key={featured.id}
-                      initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2, ease: 'easeOut' }}>
-                      <p className="text-3xl font-black leading-none" style={{ color: '#1A1A1A' }}>
-                        {featured.districts.length}
-                      </p>
-                      <p className="text-xs font-black mt-1 uppercase tracking-widest" style={{ color: '#1B5E3B' }}>
+                    
+                    {/* Card verde direito com conteúdo dinâmico — Translúcido */}
+                    <motion.div
+                      className="rounded-xl px-3 py-2.5 flex-shrink-0"
+                      style={{ 
+                        background: 'rgba(238, 247, 240, 0.15)',
+                        backdropFilter: 'blur(12px)',
+                        WebkitBackdropFilter: 'blur(12px)',
+                        boxShadow: '0 4px 12px rgba(27, 94, 59, 0.2)',
+                        border: '1px solid rgba(255, 255, 255, 0.25)',
+                        minWidth: '95px',
+                        maxWidth: '110px'
+                      }}
+                    >
+                      {/* Número grande — animação independente suave */}
+                      <AnimatePresence mode="wait">
+                        <motion.p
+                          key={featured.id + '-number'}
+                          initial={{ opacity: 0, y: -5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 5 }}
+                          transition={{ duration: 0.15, ease: 'easeInOut' }}
+                          className="text-2xl font-black leading-none mb-1"
+                          style={{ color: '#FFFFFF' }}
+                        >
+                          {featured.districts.length}
+                        </motion.p>
+                      </AnimatePresence>
+                      {/* Label DISTRITOS — estático, sem animação */}
+                      <p className="text-[9px] font-black uppercase tracking-widest leading-none" style={{ color: 'rgba(255, 255, 255, 0.8)' }}>
                         Distritos
                       </p>
-                      {PROVINCE_SHORT[featured.id] && (
-                        <p className="text-xs font-semibold mt-2 leading-snug" style={{ color: '#4B7A5E' }}>
-                          {PROVINCE_SHORT[featured.id]}
-                        </p>
-                      )}
                     </motion.div>
-                  </AnimatePresence>
+                  </div>
                 </motion.div>
               </div>
             )}
@@ -283,6 +288,7 @@ function ProvinceCard({ province, index, isFeatured, onPress, onHover, onLeave }
       <div className="w-9 h-9 rounded-xl overflow-hidden flex-shrink-0 bg-gray-100">
         <img src={province.image || PLACEHOLDER_IMAGE} alt={province.name}
           className="w-full h-full object-cover"
+          loading="lazy"
           onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }} />
       </div>
       <div className="flex-1 min-w-0">

@@ -388,13 +388,18 @@ function LocalInfo({ data }: { data: any }) {
             {highlights.length > 0 && (
               <div style={{ marginBottom: 16 }}>
                 <SectionHeader icon={<Eye size={13} />} title="Destaques" />
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
                   {highlights.map((h, i) => (
                     <span key={i} style={{
-                      background: `${BRAND}10`, color: BRAND, borderRadius: 20,
-                      padding: '4px 12px', fontSize: 12, fontWeight: 600,
-                      border: `1px solid ${BRAND}20`,
-                    }}>{h}</span>
+                      display: 'flex', alignItems: 'center', gap: 4,
+                      background: '#EEF7F0', color: '#1B5E3B', borderRadius: 20,
+                      padding: '4px 10px', fontSize: 12, fontWeight: 700,
+                    }}>
+                      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12"/>
+                      </svg>
+                      {h}
+                    </span>
                   ))}
                 </div>
               </div>
@@ -404,13 +409,18 @@ function LocalInfo({ data }: { data: any }) {
             {amenities.length > 0 && (
               <div>
                 <SectionHeader icon={<CheckCircle size={13} />} title="Comodidades" />
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
                   {amenities.map((a, i) => (
                     <span key={i} style={{
-                      background: MUTED, color: TEXT_2, borderRadius: 20,
-                      padding: '4px 12px', fontSize: 12, fontWeight: 600,
-                      border: `1px solid ${BORDER}`,
-                    }}>{a}</span>
+                      display: 'flex', alignItems: 'center', gap: 4,
+                      background: '#EEF7F0', color: '#1B5E3B', borderRadius: 20,
+                      padding: '4px 10px', fontSize: 12, fontWeight: 700,
+                    }}>
+                      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12"/>
+                      </svg>
+                      {a}
+                    </span>
                   ))}
                 </div>
               </div>

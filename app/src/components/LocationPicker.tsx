@@ -556,7 +556,13 @@ export default function LocationPicker({
           <Search size={16} className="text-gray-400 flex-shrink-0" />
           <input type="text" placeholder="Pesquisar localização..." value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleSearch(); } }}
+            onKeyDown={e => { 
+              if (e.key === 'Enter') { 
+                e.preventDefault(); 
+                e.stopPropagation();
+                handleSearch(); 
+              } 
+            }}
             className="flex-1 text-sm bg-transparent focus:outline-none"
             style={{ fontFamily: 'Nunito, sans-serif', color: '#1A1A1A' }} />
           {searchQuery && (

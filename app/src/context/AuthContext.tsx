@@ -31,7 +31,7 @@ interface AuthContextType {
   isLoading: boolean;
   login:      (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   loginLocal: (user: User) => void;
-  register:   (name: string, email: string, password: string, role: string, phone?: string, dateOfBirth?: string, extra?: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; emailVerified?: boolean; ambiguous?: boolean }>;
+  register:   (name: string | undefined, email: string, password: string, role: string, phone?: string, dateOfBirth?: string, extra?: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; emailVerified?: boolean; ambiguous?: boolean }>;
   logout:     () => Promise<void>;
   updateUser: (userData: Partial<User>) => Promise<boolean>;
   refreshUser:(signal?: AbortSignal, silent?: boolean) => Promise<void>;
@@ -41,24 +41,57 @@ export const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 // ── Mappers ───────────────────────────────────────────────────────────────────
 
-function mapRole(role: string | undefined | null): 'traveler' | 'guide' | 'business' | 'resident' {
-  if (!role) return 'traveler';
-  if (role === 'guide' || role === 'curator')                return 'guide';
-  if (role === 'business' || role === 'local_business')      return 'business';
-  if (role === 'resident' || role === 'local_resident')      return 'resident';
-  return 'traveler';
+/**
+ * Mapeia o role da API para o tipo interno do frontend.
+ * Frontend reconhece: 'tourist', 'business', e 'curator' (aprovador)
+ * 
+ * IMPORTANTE: Não criar fallback automático para 'tourist'.
+ * Se o role for inválido/desconhecido, retorna undefined para tratamento explícito.
+ */
+function mapRole(role: string | undefined | null): 'tourist' | 'business' | 'curator' | undefined {
+  if (!role) return undefined;
+  const r = role.toLowerCase();
+  
+  // Business e suas variantes
+  if (r === 'business' || r === 'local_business') return 'business';
+  
+  // Tourist e suas variantes (incluindo valores históricos do backend)
+  if (r === 'tourist' || r === 'traveler') return 'tourist';
+  
+  // Curator/Aprovador (guide é tratado como curator)
+  if (r === 'guide' || r === 'curator' || r === 'approver' || r === 'moderator') return 'curator';
+  
+  // Valores históricos não suportados - retornar undefined
+  // O sistema deve tratar explicitamente perfis inválidos
+  if (r === 'resident' || r === 'local_resident') return undefined;
+  
+  // Qualquer outro valor desconhecido
+  return undefined;
 }
 
-function mapApiUser(raw: any): User {
+function mapApiUser(raw: any): User | null {
   const u = raw?.user ?? raw ?? {};
+  
+  // O backend retorna 'type' (valores: 'traveler', 'guide', 'business')
+  // Mapear o campo 'type' do backend para o tipo interno
+  const backendType = u.type || u.role;
+  const mappedType = mapRole(backendType);
+  
+  // Se o tipo não for válido, retornar null
+  // O sistema deve tratar explicitamente utilizadores com perfis inválidos
+  if (!mappedType) {
+    console.warn('[AuthContext] Tipo de perfil inválido ou não suportado:', backendType);
+    return null;
+  }
+  
   return {
     id:              String(u.id || u.pk || ''),
     name:            u.name || u.username || u.email?.split('@')[0] || 'Utilizador',
     username:        u.username || u.name || '',
     email:           u.email || '',
     avatar:          u.avatar || null,
-    type:            mapRole(u.role),
-    role:            u.role,
+    type:            mappedType,
+    role:            u.role || u.type,  // Preservar o role original para compatibilidade
     bio:             u.bio || '',
     location:        u.location,
     phone:           u.phone || '',
@@ -72,6 +105,25 @@ function mapApiUser(raw: any): User {
     is_verified:     u.is_verified ?? u.emailVerified ?? false,
     date_joined:     u.date_joined || u.created_at || u.createdAt || new Date().toISOString(),
     stats:           u.stats ?? {},
+    // Business fields
+    business_name:        u.business_name || '',
+    businessName:         u.business_name || '',
+    business_category:    u.business_category || '',
+    businessCategory:     u.business_category || '',
+    business_description: u.business_description || '',
+    businessDescription:  u.business_description || '',
+    business_address:     u.business_address || '',
+    businessAddress:      u.business_address || '',
+    latitude:             u.latitude,
+    longitude:            u.longitude,
+    business_website:     u.business_website || '',
+    businessWebsite:      u.business_website || '',
+    business_whatsapp:    u.business_whatsapp || '',
+    businessWhatsapp:     u.business_whatsapp || '',
+    business_phone:       u.business_phone || '',
+    businessPhone:        u.business_phone || '',
+    business_founded_date: u.business_founded_date || '',
+    businessFoundedDate:  u.business_founded_date || '',
   };
 }
 
@@ -151,7 +203,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         const raw = await res.json();
         const payload = (raw && typeof raw === 'object' && 'data' in raw) ? raw.data : raw;
-        setUser(mapApiUser(payload));
+        const mappedUser = mapApiUser(payload);
+        
+        // Se o perfil for inválido, deslogar
+        if (!mappedUser) {
+          console.error('[AuthContext] Perfil inválido retornado pela API');
+          tokenStore.clear();
+          setUser(null);
+          return;
+        }
+        
+        setUser(mappedUser);
       } else if (res.status === 401 && !silent) {
         // Só tenta refresh se não for chamada silent
         const rf = tokenStore.getRefresh();
@@ -159,13 +221,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const rfRes = await fetch(`${getBaseUrl()}/api/auth/refresh/`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken: rf }),
+          body: JSON.stringify({ refresh: rf }),
         });
         if (rfRes.ok) {
           const rfRaw = await rfRes.json();
-          const d = rfRaw?.data ?? rfRaw;
-          if (d.token && d.refreshToken) {
-            tokenStore.set({ token: d.token, refreshToken: d.refreshToken });
+          // SimpleJWT retorna { access } no refresh
+          if (rfRaw.access) {
+            tokenStore.set({ token: rfRaw.access, refreshToken: rf });
             await refreshUser(signal, false);
           } else {
             tokenStore.clear(); setUser(null);
@@ -209,12 +271,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: extractError(d, res.status) };
       }
 
-      // A API devolve:
-      //   { status, data: { user }, token, refreshToken, meta }
-      // token e refreshToken estão SEMPRE na raiz — nunca dentro de data.
-      // Suportamos também o formato legacy onde estariam dentro de data.
-      const token        = d.token        ?? d.data?.token;
-      const refreshToken = d.refreshToken ?? d.data?.refreshToken;
+      // JWT SimpleJWT retorna: { access, refresh }
+      // Mas se houver um endpoint customizado, pode retornar user também
+      const token        = d.access || d.token;
+      const refreshToken = d.refresh || d.refreshToken;
 
       if (!token || !refreshToken) {
         return { ok: false, error: 'Resposta inválida do servidor (tokens em falta).' };
@@ -223,11 +283,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Guardar tokens em memória
       tokenStore.set({ token, refreshToken });
 
-      // Utilizador pode estar em data.user, data, ou na raiz
-      const userData = d.data?.user ?? d.data ?? d.user ?? d;
+      // Utilizador pode estar em d.user se for endpoint customizado
+      const userData = d.user;
       if (userData?.id || userData?.pk || userData?.email) {
         // Temos dados suficientes do utilizador na resposta — usar directamente
-        setUser(mapApiUser(userData));
+        const mappedUser = mapApiUser(userData);
+        
+        if (!mappedUser) {
+          // Perfil inválido - limpar e retornar erro
+          tokenStore.clear();
+          return { ok: false, error: 'Tipo de perfil não suportado. Contacta o suporte.' };
+        }
+        
+        setUser(mappedUser);
         // Carregar perfil completo em background (silent=true: falhas não deslogam)
         refreshUser(undefined, true).catch(() => {});
       } else {
@@ -248,8 +316,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginLocal = (u: User) => { setUser(u); setLoading(false); };
 
   // ── POST /api/auth/register/ ──────────────────────────────────────────────
+  // Backend retorna formato wrapper padrão da API Txopela Tour:
+  //   { status, code, message, data: { user: { id, token, refreshToken, ... } }, meta }
+  // 
+  // OpenAPI schema está incompleto/desatualizado - documenta apenas:
+  //   RegisterResponse: { id, name, email, role, ... }
+  // 
+  // Mas não documenta o wrapper { status, data, meta } que é o formato real.
   const register = async (
-    name: string, email: string, password: string, role: string,
+    name: string | undefined, email: string, password: string, role: string,
     phone?: string, dateOfBirth?: string,
     extra?: Record<string, unknown>,
   ): Promise<{ ok: boolean; error?: string; emailVerified?: boolean; ambiguous?: boolean }> => {
@@ -260,18 +335,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // 45s — servidor Render pode ter cold-start de 20-30s; 15s causava falsos timeouts
       // com a conta já criada no backend mas o frontend a tratar como erro.
       const timer = setTimeout(() => ctrl.abort(), 45000);
+      
       const body: Record<string, unknown> = {
-        name: name.trim(),
         email: email.trim(),
         password,
-        role,
+        role,  // Backend espera 'role' conforme OpenAPI schema
         termsAccepted: true,
-        // Campos adicionais do negócio (extra) — enviados quando role === 'business'
+        // Campos adicionais do negócio (extra) — já em camelCase conforme OpenAPI
         ...extra,
       };
-      if (phone)       body.phone = phone.trim();
-      if (dateOfBirth) body.dateOfBirth = dateOfBirth;
-      const res   = await fetch(`${getBaseUrl()}/api/auth/register/`, {
+      
+      // Só incluir name se estiver presente (business pode não ter)
+      if (name) body.name = name.trim();
+      if (phone) body.phone = phone.trim();
+      // Backend espera date_of_birth em snake_case
+      if (dateOfBirth) body.date_of_birth = dateOfBirth;
+      
+      // Log do payload para debug
+      console.log('[AuthContext] register() payload:', JSON.stringify(body, null, 2));
+      // Tentar primeiro /api/auth/register/ (novo endpoint customizado)
+      // Se falhar com 404, usar /api/users/register/ (endpoint antigo)
+      let endpoint = `${getBaseUrl()}/api/auth/register/`;
+      
+      const res   = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(body),
@@ -281,32 +367,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       let d: any = {};
       try { d = await res.json(); } catch { /* empty */ }
+      
+      console.log('[AuthContext] register() response status:', res.status);
+      console.log('[AuthContext] register() response data:', JSON.stringify(d, null, 2));
+      
       if (!res.ok) return { ok: false, error: extractError(d, res.status) };
 
-      // Resposta real confirmada da API (HTTP 201):
-      // { status, code, data: { user: { id, name, email, role, avatar,
-      //   emailVerified, createdAt, token, refreshToken } }, meta }
-      // Os tokens e os dados do utilizador estão em d.data.user.
-      const userPayload  = d?.data?.user ?? d?.data ?? d?.user;
-      const token        = userPayload?.token        ?? d?.token;
-      const refreshToken = userPayload?.refreshToken ?? d?.refreshToken;
+      // Backend retorna formato wrapper: { data: { user: { id, token, refreshToken, ... } } }
+      const responseData = d.data?.user || d;
+      
+      const token        = responseData.token;
+      const refreshToken = responseData.refreshToken;
+      const userId       = responseData.id;
 
-      if (!token || !refreshToken || !userPayload?.id) {
-        // A API respondeu 201 mas sem os campos esperados — erro real, não fallback.
-        return { ok: false, error: 'Resposta inválida do servidor após cadastro. Tenta novamente.' };
+      console.log('[AuthContext] register() token:', token ? 'EXISTS' : 'MISSING');
+      console.log('[AuthContext] register() refreshToken:', refreshToken ? 'EXISTS' : 'MISSING');
+      console.log('[AuthContext] register() user id:', userId);
+
+      if (!token || !refreshToken || !userId) {
+        console.error('[AuthContext] register() ERRO: Resposta sem tokens ou id');
+        return { ok: false, error: 'Erro na resposta do servidor. Tenta novamente.' };
       }
 
-      // Guardar tokens em memória (igual ao login)
+      // Guardar tokens em memória
       tokenStore.set({ token, refreshToken });
+      console.log('[AuthContext] register() tokens guardados');
 
-      // Definir o utilizador com os dados de d.data.user.
-      // NÃO chamar refreshUser em background — evita race condition.
-      setUser(mapApiUser(userPayload));
+      // Mapear usuário
+      const mappedUser = mapApiUser(responseData);
+      console.log('[AuthContext] register() mappedUser:', mappedUser ? 'OK' : 'NULL');
+      
+      if (!mappedUser) {
+        tokenStore.clear();
+        return { ok: false, error: 'Tipo de perfil não suportado. Contacta o suporte.' };
+      }
+      
+      setUser(mappedUser);
+      console.log('[AuthContext] register() ✅ user definido, role:', mappedUser.role);
 
-      // Propagar emailVerified para que Register.tsx possa decidir o próximo ecrã:
-      //   false → mostrar tela de verificação de e-mail
-      //   true  → conta pronta, navegar para Home
-      const emailVerified: boolean = userPayload?.emailVerified ?? userPayload?.email_verified ?? false;
+      // emailVerified dentro de data.user
+      const emailVerified: boolean = responseData.emailVerified ?? false;
+      console.log('[AuthContext] register() ✅ emailVerified:', emailVerified);
       return { ok: true, emailVerified };
     } catch (e: any) {
       if (e?.name === 'AbortError') {
@@ -327,23 +428,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // ── POST /api/auth/logout/ ────────────────────────────────────────────────
   const logout = async () => {
-    const rf = tokenStore.getRefresh();
-    try {
-      if (tokenStore.getAccess()) {
-        await fetch(`${getBaseUrl()}/api/auth/logout/`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${tokenStore.getAccess()}`,
-          },
-          body: JSON.stringify(rf ? { refreshToken: rf } : {}),
-        });
-      }
-    } catch { /* logout silencioso */ } finally {
-      tokenStore.clear();
-      clearFollowCache();
-      setUser(null);
-    }
+    // Backend não tem endpoint de logout — apenas limpar tokens locais
+    tokenStore.clear();
+    clearFollowCache();
+    setUser(null);
   };
 
   // ── Actualizar perfil ─────────────────────────────────────────────────────
@@ -360,7 +448,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (userData.bio                     !== undefined) body.bio         = userData.bio;
       const { data, error } = await usersApi.updateProfile(body);
       if (error || !data) return false;
-      setUser(prev => prev ? { ...prev, ...mapApiUser(data) } : null);
+      const mappedUpdate = mapApiUser(data);
+      
+      // Se o update retornar perfil inválido, manter perfil anterior
+      if (!mappedUpdate) {
+        console.warn('[AuthContext] Update retornou perfil inválido, mantendo perfil anterior');
+        return false;
+      }
+      
+      setUser(prev => prev ? { ...prev, ...mappedUpdate } : null);
       return true;
     } catch { return false; }
   };

@@ -1,7 +1,7 @@
 ﻿import { useState, useEffect } from 'react';
 import { PLACEHOLDER_IMAGE, extractImages, mapValidService } from '@/utils/dataValidation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, Star, Filter, MapPin, Heart } from 'lucide-react';
+import { ChevronLeft, Star, Filter, MapPin, Bookmark } from 'lucide-react';
 import ServiceDetail from './ServiceDetail';
 import { servicesApi } from '@/services/api';
 import { useFavorites } from '@/context/FavoritesContext';
@@ -48,7 +48,7 @@ interface Service {
   contributor?: {
     id?: string;
     name: string;
-    type: 'guide' | 'traveler' | 'resident' | 'business';
+    type: 'tourist' | 'business';
   };
 }
 
@@ -411,11 +411,12 @@ export default function ServicesListing({ onBack, onSelectService }: ServicesLis
                         }}
                         className="flex items-center text-sm"
                         title={isFavorite(service.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+                        aria-label={isFavorite(service.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
                       >
-                        <Heart
+                        <Bookmark
                           size={13}
-                          fill={isFavorite(service.id) ? '#0077B6' : 'none'}
-                          color={isFavorite(service.id) ? '#0077B6' : '#9CA3AF'}
+                          fill={isFavorite(service.id) ? '#1B5E3B' : 'none'}
+                          color={isFavorite(service.id) ? '#1B5E3B' : '#9CA3AF'}
                         />
                       </button>
                       {/* Sugerir = seguir o perfil do provider — POST /api/users/{id}/follow/ */}

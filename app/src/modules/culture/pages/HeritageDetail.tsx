@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, ChevronDown, ChevronUp, MapPin, Star, Heart, Share2 } from 'lucide-react';
+import { ChevronLeft, ChevronDown, ChevronUp, MapPin, Star, Bookmark, Share2 } from 'lucide-react';
 import { useFavorites } from '@/context/FavoritesContext';
 import GalleryCarousel from '@/components/GalleryCarousel';
 import ImageCarousel from '@/components/ImageCarousel';
@@ -74,17 +74,17 @@ export default function HeritageDetail({ heritage, onBack }: HeritageDetailProps
   }, [heritage.id, viewIncremented]);
 
   const typeColors: Record<string, string> = {
-    guide: '#F4821F', curator: '#F4821F',
-    traveler: '#2BB5C8', tourist: '#2BB5C8',
-    resident: '#1B5E3B', local_resident: '#1B5E3B',
-    business: '#7B5EA7', local_business: '#7B5EA7',
+    tourist: '#2BB5C8',
+    business: '#7B5EA7', 
+    local_business: '#7B5EA7',
+    curator: '#F4821F',
   };
 
   const typeBg: Record<string, string> = {
-    guide: '#FFF3E0', curator: '#FFF3E0',
-    traveler: '#E0F7FA', tourist: '#E0F7FA',
-    resident: '#EEF7F0', local_resident: '#EEF7F0',
-    business: '#F3E8FF', local_business: '#F3E8FF',
+    tourist: '#E0F7FA',
+    business: '#F3E8FF', 
+    local_business: '#F3E8FF',
+    curator: '#FFF3E0',
   };
 
   const getClassBadgeColor = (classType: string) => {
@@ -112,7 +112,7 @@ export default function HeritageDetail({ heritage, onBack }: HeritageDetailProps
 
   return (
     <motion.div className="pb-16"
-      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif', paddingTop: '58px' }}
       initial={{ opacity: 0, y: 10 }} 
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 6 }}
@@ -157,10 +157,10 @@ export default function HeritageDetail({ heritage, onBack }: HeritageDetailProps
                     })}
                     className="w-9 h-9 rounded-full flex items-center justify-center"
                     style={{
-                      background: isFavorite(heritageDetails.id) ? '#0EA5E9' : 'rgba(0,0,0,0.35)',
+                      background: isFavorite(heritageDetails.id) ? '#1B5E3B' : 'rgba(0,0,0,0.35)',
                       backdropFilter: 'blur(8px)',
                     }}>
-                    <Heart size={16} fill={isFavorite(heritageDetails.id) ? 'white' : 'none'} className="text-white" strokeWidth={2} />
+                    <Bookmark size={16} fill={isFavorite(heritageDetails.id) ? 'white' : 'none'} className="text-white" strokeWidth={2} />
                   </motion.button>
                 </div>
               </div>

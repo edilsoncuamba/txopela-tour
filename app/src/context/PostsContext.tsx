@@ -28,6 +28,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from './AuthContext';
+import { useAuthPrompt } from './AuthPromptContext';
 import { postsApi } from '@/services/api';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
@@ -58,6 +59,7 @@ const PostsContext = createContext<PostsContextValue | null>(null);
 
 export function PostsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const { requireAuth } = useAuthPrompt();
   const [likes,    setLikes]    = useState<Record<string, PostLikeState>>({});
   const [toggling, setToggling] = useState<Record<string, boolean>>({});
 
@@ -100,8 +102,12 @@ export function PostsProvider({ children }: { children: ReactNode }) {
 
   // ── toggleLike ───────────────────────────────────────────────────────────
   // Atualização optimista + reconciliação com LikeResponse { hasLiked, likesCount }.
+  // Visitantes não autenticados vêem o modal de autenticação.
   const toggleLike = useCallback(async (id: string): Promise<void> => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      requireAuth('Inicia sessão para gostar desta publicação.');
+      return;
+    }
     if (!id) return;
     if (togglingRef.current.has(id)) return; // idempotência: ignora duplo clique
 
@@ -144,7 +150,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         return next;
       });
     }
-  }, [user?.id]);
+  }, [user?.id, requireAuth]);
 
   // ── isToggling ────────────────────────────────────────────────────────────
   const isToggling = useCallback(

@@ -33,7 +33,7 @@ export interface CulturalHeritage {
     id: string;
     name: string;
     avatar?: string;
-    type: 'guide' | 'traveler' | 'resident' | 'business';
+    type: 'tourist' | 'business';
   };
   createdAt: string;
   

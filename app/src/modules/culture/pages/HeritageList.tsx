@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, Search, X, SlidersHorizontal, MapPin, Images } from 'lucide-react';
+import { ChevronLeft, MapPin, Images } from 'lucide-react';
 import { cultureApi } from '../api';
 import type { CulturalHeritage, ProvinceInfo } from '../types';
 import { PLACEHOLDER_IMAGE } from '@/utils/dataValidation';
@@ -9,6 +9,8 @@ import { useTheme } from '@/context/ThemeContext';
 
 interface HeritageListProps {
   province: ProvinceInfo;
+  /** Query de pesquisa vinda do header centralizado */
+  searchQuery?: string;
   onBack: () => void;
   onHeritageSelect: (heritage: CulturalHeritage) => void;
 }
@@ -22,7 +24,7 @@ const CLASS_COLOR: Record<string, string> = {
   A: '#1B5E3B', B: '#2BB5C8', C: '#F4821F', D: '#7B5EA7',
 };
 
-export default function HeritageList({ province, onBack, onHeritageSelect }: HeritageListProps) {
+export default function HeritageList({ province, searchQuery = '', onBack, onHeritageSelect }: HeritageListProps) {
   useScrollTop();
   const { isDark } = useTheme();
   const dm = {
@@ -41,7 +43,7 @@ export default function HeritageList({ province, onBack, onHeritageSelect }: Her
   const [heritage, setHeritage]         = useState<CulturalHeritage[]>([]);
   const [isLoading, setIsLoading]       = useState(true);
   const [error, setError]               = useState<string | null>(null);
-  const [search, setSearch]             = useState('');
+  // Removido: search state - usa searchQuery do header
   const [categoryFilter, setCategoryFilter] = useState('Todos');
   const [classFilter, setClassFilter]   = useState('Todas');
   const [criteriaFilter, setCriteriaFilter] = useState('Todos');
@@ -56,7 +58,7 @@ export default function HeritageList({ province, onBack, onHeritageSelect }: Her
         province:  province.name,
         category:  categoryFilter !== 'Todos'  ? categoryFilter  : undefined,
         criteria:  criteriaFilter !== 'Todos'  ? criteriaFilter  : undefined,
-        search:    search || undefined,
+        search:    searchQuery || undefined,
         limit:     200, // cobrir todos os registos estáticos disponíveis
       });
       if (cancelled) return;
@@ -67,12 +69,12 @@ export default function HeritageList({ province, onBack, onHeritageSelect }: Her
     };
     load();
     return () => { cancelled = true; };
-  }, [province.name, categoryFilter, classFilter, criteriaFilter, search]);
+  }, [province.name, categoryFilter, classFilter, criteriaFilter, searchQuery]);
 
-  // Filtro de classe aplicado localmente (dados estáticos)
-  const displayed = classFilter === 'Todas'
-    ? heritage
-    : heritage.filter(h => h.classProposed === classFilter);
+  // Filtro de classe e pesquisa aplicados localmente
+  const displayed = heritage
+    .filter(h => classFilter === 'Todas' || h.classProposed === classFilter)
+    .filter(h => !searchQuery || h.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
   const hasActiveFilters = categoryFilter !== 'Todos' || classFilter !== 'Todas' || criteriaFilter !== 'Todos';
 
@@ -83,7 +85,7 @@ export default function HeritageList({ province, onBack, onHeritageSelect }: Her
   return (
     <motion.div
       className="pb-6"
-      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif', paddingTop: '58px' }}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 6 }}
@@ -102,34 +104,27 @@ export default function HeritageList({ province, onBack, onHeritageSelect }: Her
             <h1 className="text-lg font-black leading-tight" style={{ color: dm.text }}>
               {province.name}
             </h1>
-            <p className="text-xs" style={{ color: dm.text2 }}>
-              {isLoading ? 'A carregar...' : `${displayed.length} ${displayed.length === 1 ? 'património' : 'patrimónios'}`}
-            </p>
+            {/* Contagem de patrimónios removida */}
           </div>
           <motion.button
             whileTap={{ scale: 0.92 }}
             onClick={() => setShowFilters(v => !v)}
             className="w-9 h-9 rounded-full flex items-center justify-center relative"
-            style={{ background: showFilters || hasActiveFilters ? '#1B5E3B' : '#F3F4F6' }}
+            style={{ background: '#F3F4F6' }}
           >
-            <SlidersHorizontal size={16}
-              style={{ color: showFilters || hasActiveFilters ? 'white' : '#1A1A1A' }} />
+            {/* Ícone funil - igual a Favoritos */}
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+              stroke={showFilters || hasActiveFilters ? '#1B5E3B' : '#6B7280'}
+              strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+            </svg>
             {hasActiveFilters && (
               <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-orange-400 border border-white" />
             )}
           </motion.button>
         </div>
 
-        {/* Search */}
-        <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl border"
-          style={{ background: dm.input, borderColor: dm.inputBorder }}>
-          <Search size={14} style={{ color: dm.text2, flexShrink: 0 }} />
-          <input type="text" placeholder="Pesquisar património..."
-            value={search} onChange={e => setSearch(e.target.value)}
-            className="flex-1 text-sm bg-transparent focus:outline-none"
-            style={{ color: dm.text }} />
-          {search && <button onClick={() => setSearch('')}><X size={13} style={{ color: dm.text2 }} /></button>}
-        </div>
+        {/* Barra de pesquisa REMOVIDA - usa header centralizado */}
 
         {/* Filters panel */}
         <AnimatePresence>
@@ -145,51 +140,63 @@ export default function HeritageList({ province, onBack, onHeritageSelect }: Her
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#94A3B8' }}>Categoria</p>
                   <div className="flex gap-1.5 overflow-x-auto scrollbar-hide">
-                    {CATEGORIES.map(c => (
-                      <button key={c} onClick={() => setCategoryFilter(c)}
-                        className="flex-shrink-0 px-3 py-1 rounded-full text-xs font-bold transition-all"
-                        style={{
-                          background: categoryFilter === c ? '#1B5E3B' : 'white',
-                          color:      categoryFilter === c ? 'white' : '#6B7280',
-                          border: `1px solid ${categoryFilter === c ? '#1B5E3B' : '#E5E7EB'}`,
-                        }}>
-                        {c}
-                      </button>
-                    ))}
+                    {CATEGORIES.map(c => {
+                      const isActive = categoryFilter === c;
+                      const color = '#1B5E3B';
+                      return (
+                        <button key={c} onClick={() => setCategoryFilter(c)}
+                          className="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all"
+                          style={{
+                            background: isActive ? color + '18' : '#F3F4F6',
+                            color:      isActive ? color : '#6B7280',
+                            border:     isActive ? `1.5px solid ${color}60` : '1.5px solid transparent',
+                          }}>
+                          {c}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
                 {/* Classe */}
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#94A3B8' }}>Classe</p>
                   <div className="flex gap-1.5 overflow-x-auto scrollbar-hide">
-                    {CLASSES.map(c => (
-                      <button key={c} onClick={() => setClassFilter(c)}
-                        className="flex-shrink-0 px-3 py-1 rounded-full text-xs font-bold transition-all"
-                        style={{
-                          background: classFilter === c ? (CLASS_COLOR[c] ?? '#1B5E3B') : 'white',
-                          color:      classFilter === c ? 'white' : '#6B7280',
-                          border: `1px solid ${classFilter === c ? (CLASS_COLOR[c] ?? '#1B5E3B') : '#E5E7EB'}`,
-                        }}>
-                        {c === 'Todas' ? c : `Classe ${c}`}
-                      </button>
-                    ))}
+                    {CLASSES.map(c => {
+                      const isActive = classFilter === c;
+                      const color = CLASS_COLOR[c] ?? '#1B5E3B';
+                      return (
+                        <button key={c} onClick={() => setClassFilter(c)}
+                          className="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all"
+                          style={{
+                            background: isActive ? color + '18' : '#F3F4F6',
+                            color:      isActive ? color : '#6B7280',
+                            border:     isActive ? `1.5px solid ${color}60` : '1.5px solid transparent',
+                          }}>
+                          {c === 'Todas' ? c : `Classe ${c}`}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
                 {/* Critério */}
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#94A3B8' }}>Critério</p>
                   <div className="flex gap-1.5 overflow-x-auto scrollbar-hide">
-                    {CRITERIA.map(c => (
-                      <button key={c} onClick={() => setCriteriaFilter(c)}
-                        className="flex-shrink-0 px-3 py-1 rounded-full text-xs font-bold transition-all"
-                        style={{
-                          background: criteriaFilter === c ? '#1B5E3B' : 'white',
-                          color:      criteriaFilter === c ? 'white' : '#6B7280',
-                          border: `1px solid ${criteriaFilter === c ? '#1B5E3B' : '#E5E7EB'}`,
-                        }}>
-                        {c}
-                      </button>
-                    ))}
+                    {CRITERIA.map(c => {
+                      const isActive = criteriaFilter === c;
+                      const color = '#1B5E3B';
+                      return (
+                        <button key={c} onClick={() => setCriteriaFilter(c)}
+                          className="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all"
+                          style={{
+                            background: isActive ? color + '18' : '#F3F4F6',
+                            color:      isActive ? color : '#6B7280',
+                            border:     isActive ? `1.5px solid ${color}60` : '1.5px solid transparent',
+                          }}>
+                          {c}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
                 {hasActiveFilters && (
@@ -238,7 +245,7 @@ export default function HeritageList({ province, onBack, onHeritageSelect }: Her
               Nenhum património encontrado
             </p>
             <button
-              onClick={() => { setSearch(''); setCategoryFilter('Todos'); setClassFilter('Todas'); setCriteriaFilter('Todos'); }}
+              onClick={() => { setCategoryFilter('Todos'); setClassFilter('Todas'); setCriteriaFilter('Todos'); }}
               className="text-xs font-bold" style={{ color: '#1B5E3B' }}
             >
               Limpar filtros
@@ -307,6 +314,7 @@ function HeritageCard({
         src={item.mainImage || PLACEHOLDER_IMAGE}
         alt={item.name}
         className="w-full h-full object-cover"
+        loading="lazy"
         onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }}
       />
 

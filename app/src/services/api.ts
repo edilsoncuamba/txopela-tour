@@ -423,11 +423,32 @@ export const authApi = {
 export const usersApi = {
   /**
    * GET /api/users/me/   → perfil completo com stats
-   * PUT /api/users/me/   body: UserUpdateRequest { name?, phone?, dateOfBirth?, bio? }
+   * PUT /api/users/me/   body: UserUpdateRequest { name?, phone?, dateOfBirth?, bio?, business fields }
    */
   getProfile: () => apiFetch<any>('/api/users/me/'),
-  updateProfile: (body: UserUpdateRequest) =>
-    apiFetch<any>('/api/users/me/', { method: 'PUT', body: JSON.stringify(body) }),
+  updateProfile: (body: UserUpdateRequest) => {
+    // Converter camelCase para snake_case para backend Django
+    const payload: Record<string, any> = {};
+    if (body.name !== undefined) payload.name = body.name;
+    if (body.phone !== undefined) payload.phone = body.phone;
+    if (body.dateOfBirth !== undefined) payload.dateOfBirth = body.dateOfBirth;
+    if (body.bio !== undefined) payload.bio = body.bio;
+    // Business fields
+    if (body.businessName !== undefined) payload.business_name = body.businessName;
+    if (body.businessCategory !== undefined) payload.business_category = body.businessCategory;
+    if (body.businessDescription !== undefined) payload.business_description = body.businessDescription;
+    if (body.businessAddress !== undefined) payload.business_address = body.businessAddress;
+    if (body.latitude !== undefined) payload.latitude = body.latitude;
+    if (body.longitude !== undefined) payload.longitude = body.longitude;
+    if (body.businessWebsite !== undefined) payload.business_website = body.businessWebsite;
+    if (body.businessWhatsapp !== undefined) payload.business_whatsapp = body.businessWhatsapp;
+    if (body.businessPhone !== undefined) payload.business_phone = body.businessPhone;
+    if (body.businessFoundedDate !== undefined) payload.business_founded_date = body.businessFoundedDate;
+    
+    console.log('[usersApi.updateProfile] Payload enviado (snake_case):', payload);
+    
+    return apiFetch<any>('/api/users/me/', { method: 'PUT', body: JSON.stringify(payload) });
+  },
 
   /**
    * POST /api/users/upload-avatar/
@@ -1207,32 +1228,29 @@ export const favoritesApi = {
    * O seu estado é gerido pelo FavoritesContext durante a sessão via toggle.
    */
   getSavedPosts: async (): Promise<any[]> => {
-    const LIMIT = 50;
-    const MAX_PAGES = 10;
-    const saved: any[] = [];
-
-    for (let page = 1; page <= MAX_PAGES; page++) {
-      const res = await apiFetch<any>(
-        `/api/posts/?sortBy=recent&limit=${LIMIT}&page=${page}`,
-      );
-      // Erro de rede ou API — parar silenciosamente, não lançar
-      if (res.error || !res.data) break;
-
-      const raw   = res.data;
-      const items: any[] = Array.isArray(raw)
-        ? raw
-        : (raw.posts ?? raw.results ?? []);
-
-      // Recolher apenas os posts que o utilizador guardou
-      for (const p of items) {
-        if (p?.userInteraction?.hasSaved === true) saved.push(p);
-      }
-
-      // Menos de LIMIT itens → última página, parar
-      if (items.length < LIMIT) break;
+    const res = await apiFetch<any>('/api/posts/saved/');
+    if (res.error || !res.data) {
+      console.warn('[favoritesApi.getSavedPosts] Erro ou sem dados:', res.error);
+      return [];
     }
+    
+    // Backend retorna array de SavedPost: { id, post: {...}, created_at }
+    // Extrair apenas o campo `post` de cada item
+    const savedPosts = Array.isArray(res.data) ? res.data : (res.data.results ?? []);
+    return savedPosts.map((item: any) => item.post).filter(Boolean);
+  },
 
-    return saved;
+  getSavedLocals: async (): Promise<any[]> => {
+    const res = await apiFetch<any>('/api/locations/saved/');
+    if (res.error || !res.data) {
+      console.warn('[favoritesApi.getSavedLocals] Erro ou sem dados:', res.error);
+      return [];
+    }
+    
+    // Backend retorna array de SavedLocation: { id, location: {...}, created_at }
+    // Extrair apenas o campo `location` de cada item
+    const savedLocations = Array.isArray(res.data) ? res.data : (res.data.results ?? []);
+    return savedLocations.map((item: any) => item.location).filter(Boolean);
   },
 
   // ── Locais ────────────────────────────────────────────────────────────────

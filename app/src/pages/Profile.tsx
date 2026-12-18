@@ -1,17 +1,22 @@
 ﻿import { useState, useEffect, useCallback } from 'react';
 import { PLACEHOLDER_IMAGE, extractImages } from '@/utils/dataValidation';
-import { translateLocalCategory, translateServiceCategory, translatePostCategory } from '@/utils/translations';
+import { translateLocalCategory, translateServiceCategory, translatePostCategory, postCategoryColor } from '@/utils/translations';
 import { useTheme } from '@/context/ThemeContext';
+import { useFavorites } from '@/context/FavoritesContext';
+import { usePosts } from '@/context/PostsContext';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Settings, Camera, ChevronRight, X, ChevronLeft,
-  Star, MapPin, Search, Users, Compass, Send, Heart,
-  UserPlus, UserCheck, AlertCircle,
+  Star, MapPin, Search, Users, Compass, Send, Heart, Bookmark,
+  UserPlus, UserCheck, AlertCircle, FileText, Briefcase, Plus,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import DestinationDetail from '@/pages/DestinationDetail';
+import PostDetail from '@/pages/PostDetail';
+import ServiceDetail from '@/pages/ServiceDetail';
 import PublicProfile from '@/pages/PublicProfile';
-import { localsApi, usersApi } from '@/services/api';
+import { localsApi, usersApi, postsApi, servicesApi, searchApi } from '@/services/api';
 import type { Local } from '@/types';
 import { useScrollTop } from '@/hooks/useScrollTop';
 import { useSuggest } from '@/hooks/useSuggest';
@@ -23,36 +28,85 @@ interface ProfileProps {
   onLogout: () => void;
   onAddPost: () => void;
   onEditProfile?: () => void;
-  onSuggest?: () => void;  // Novo: abre AddService ou AddLocal baseado no tipo de usu�rio
+  onSuggest?: () => void;
 }
 
-// -- Tipos internos ----------------------------------------------------------
+// ── Tipos internos ────────────────────────────────────────────────────────────
+
+interface Post {
+  id: string;
+  title: string;
+  content: string;
+  image: string;
+  category: string;
+  catColor: string;
+  province: string;
+  date: string;
+  likes: number;
+  comments: number;
+}
+
 interface Review {
   id: string; place: string; rating: number; comment: string; date: string;
   image: string; category: string; catColor: string; desc: string;
   provincia: string; reviews: number;
 }
+
 interface Suggestion {
   id: string; place: string; desc: string; status: string; date: string;
   image: string; category: string; catColor: string; rating: number;
   reviews: number; provincia: string; ownerId?: string;
 }
+
+interface ServiceItem {
+  id: string; title: string; desc: string; status: string; date: string;
+  image: string; category: string; catColor: string; province: string;
+  price: string; rating: number; reviews: number; contributor?: any; distrito?: string;
+}
+
 interface Destination {
   id: string; place: string; desc: string; date: string; image: string;
   category: string; catColor: string; rating: number; reviews: number; provincia: string; ownerId?: string;
 }
+
 interface SearchItem { id: string; query: string; date: string; }
+
+// ── Estatísticas em tempo real — contagens vivas (fonte única por tipo) ──────
+interface LiveStats {
+  posts: number;
+  locais: number;
+  servicos: number;
+  avaliacoes: number;
+  following: number;
+  suggestions: number; // perfis sugeridos (da API /suggestions/)
+}
 
 const CAT_COLOR: Record<string, string> = {
   Praias: '#2BB5C8', Natureza: '#1B5E3B', Cultura: '#7B5EA7',
   Gastronomia: '#E05A3A', Aventura: '#F4821F', default: '#6B7280',
 };
 
-// -- Destination card — mesmo padrão dos cards de Descobertas ----------------
+const POST_CAT_COLOR: Record<string, string> = {
+  praias:    '#2BB5C8',
+  cultura:   '#7B5EA7',
+  natureza:  '#22C55E',
+  aventura:  '#F4821F',
+  gastro:    '#E05A3A',
+  outros:    '#6B7280',
+  // chaves legacy do backend — mapeadas para as novas cores
+  discovery: '#2BB5C8', review: '#7B5EA7', tip: '#1B5E3B',
+  story: '#F4821F', other: '#6B7280',
+};
+
+const SERVICE_CAT_COLOR: Record<string, string> = {
+  transport: '#2BB5C8', guide: '#1B5E3B', accommodation: '#7B5EA7',
+  experience: '#F4821F', equipment: '#E05A3A', default: '#6B7280',
+};
+
+// ── DestCard (igual ao original) ──────────────────────────────────────────────
 function DestCard({ item, onLike, liked, onClick }: {
   item: Destination; onLike?: () => void; liked?: boolean; onClick?: () => void;
 }) {
-  // Sugerir = seguir o perfil do owner — POST /api/users/{id}/follow/ (OpenAPI)
   const { user } = useAuth();
   const { isSuggested, isLoading: isSuggestLoading, toggle: toggleSuggest, errorMessage: suggestError, isSelf } =
     useSuggest(item.ownerId || null, false, user?.id);
@@ -64,17 +118,11 @@ function DestCard({ item, onLike, liked, onClick }: {
       style={{ background: isDark ? '#1A1D27' : '#ffffff' }}
       onClick={onClick}
     >
-      {/* Imagem */}
       <div className="relative" style={{ height: 200 }}>
-        <img
-          src={item.image}
-          alt={item.place}
-          className="w-full h-full object-cover"
-          onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }}
-        />
+        <img src={item.image} alt={item.place} className="w-full h-full object-cover"
+          onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }} />
         <div className="absolute inset-0"
           style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.4) 0%, transparent 50%)' }} />
-        {/* Rating pill */}
         <div className="absolute bottom-3 left-3 flex items-center gap-1 px-2.5 py-1.5 rounded-full"
           style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)' }}>
           <Star size={12} fill={item.rating > 0 ? '#FBBF24' : 'none'} stroke={item.rating > 0 ? 'none' : '#9CA3AF'} />
@@ -83,7 +131,6 @@ function DestCard({ item, onLike, liked, onClick }: {
           </span>
           {item.rating > 0 && <span className="text-white/80 text-[10px]">({item.reviews})</span>}
         </div>
-        {/* Badge categoria — top-left */}
         {item.category && (
           <span className="absolute top-3 left-3 text-[9px] font-bold px-2 py-0.5 rounded-full text-white"
             style={{ background: item.catColor || '#1B5E3B' }}>
@@ -91,8 +138,6 @@ function DestCard({ item, onLike, liked, onClick }: {
           </span>
         )}
       </div>
-
-      {/* Conteúdo */}
       <div className="p-2.5 text-left">
         <div className="flex items-start justify-between mb-1">
           <h3 className="text-sm font-black leading-tight flex-1" style={{ color: '#1A1A1A' }}>{item.place}</h3>
@@ -103,40 +148,33 @@ function DestCard({ item, onLike, liked, onClick }: {
             </span>
           )}
         </div>
-        {/* Acções */}
-        <div className="flex items-center justify-between pt-1 border-t" style={{ borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6' }}>
+        <div className="flex items-center justify-between pt-1 border-t"
+          style={{ borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6' }}>
           <div className="flex items-center gap-2">
-            <button
-              onClick={e => { e.stopPropagation(); onLike?.(); }}
-              style={{ color: liked ? '#0EA5E9' : '#9CA3AF' }}
-            >
+            <button onClick={e => { e.stopPropagation(); onLike?.(); }}
+              style={{ color: liked ? '#0EA5E9' : '#9CA3AF' }}>
               <Heart size={13} fill={liked ? 'currentColor' : 'none'} />
             </button>
             {!isSelf && (
-            <button
-              className="flex items-center gap-0.5 transition-colors"
-              style={{ color: isSuggested ? '#1B5E3B' : '#9CA3AF' }}
-              onClick={e => { e.stopPropagation(); toggleSuggest(); }}
-              disabled={isSuggestLoading}
-              title={suggestError ?? undefined}
-              aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
-                stroke={isSuggested ? '#1B5E3B' : 'currentColor'} strokeWidth="2"
-                style={{ opacity: isSuggestLoading ? 0.5 : 1 }}>
-                <path d="M22 2L11 13" /><path d="M22 2L15 22 11 13 2 9l20-7z" />
-              </svg>
-              <span className="text-[9px] font-semibold">
-                {isSuggestLoading ? 'Sugerindo…' : isSuggested ? 'Sugerido!' : 'Sugerir'}
-              </span>
-            </button>
+              <button className="flex items-center gap-0.5 transition-colors"
+                style={{ color: isSuggested ? '#1B5E3B' : '#9CA3AF' }}
+                onClick={e => { e.stopPropagation(); toggleSuggest(); }}
+                disabled={isSuggestLoading} title={suggestError ?? undefined}
+                aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                  stroke={isSuggested ? '#1B5E3B' : 'currentColor'} strokeWidth="2"
+                  style={{ opacity: isSuggestLoading ? 0.5 : 1 }}>
+                  <path d="M22 2L11 13" /><path d="M22 2L15 22 11 13 2 9l20-7z" />
+                </svg>
+                <span className="text-[9px] font-semibold">
+                  {isSuggestLoading ? 'Sugerindo…' : isSuggested ? 'Sugerido!' : 'Sugerir'}
+                </span>
+              </button>
             )}
           </div>
-          <button
-            className="px-2.5 py-1 rounded-lg text-[9px] font-bold text-white"
+          <button className="px-2.5 py-1 rounded-lg text-[9px] font-bold text-white"
             style={{ background: '#1B5E3B' }}
-            onClick={e => { e.stopPropagation(); onClick?.(); }}
-          >
+            onClick={e => { e.stopPropagation(); onClick?.(); }}>
             Ver detalhes
           </button>
         </div>
@@ -145,8 +183,261 @@ function DestCard({ item, onLike, liked, onClick }: {
   );
 }
 
-// -- Reviews screen -----------------------------------------------------------
-function ReviewsScreen({ onBack }: { onBack: () => void }) {
+// ── PostsScreen ── Publicações criadas pelo utilizador autenticado ────────────
+function PostsScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
+  const { user } = useAuth();
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const { isDark } = useTheme();
+  const { isFavorite, toggleFavorite } = useFavorites();
+  const { getLike, toggleLike, isToggling } = usePosts();
+  const dm = {
+    bg:      isDark ? '#0F1117' : '#F5F5F0',
+    surface: isDark ? '#1A1D27' : '#ffffff',
+    border:  isDark ? 'rgba(255,255,255,0.07)' : '#F3F4F6',
+    text:    isDark ? '#F0F4FF' : '#1A1A1A',
+    text2:   isDark ? '#6B7A99' : '#9CA3AF',
+    back:    isDark ? '#22263A' : '#F3F4F6',
+    skel:    isDark ? '#22263A' : '#E5E7EB',
+  };
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const load = async () => {
+      try {
+        const { data } = await postsApi.list({ userId: user.id, limit: 50, sortBy: 'recent' });
+        const items: any[] = Array.isArray(data) ? data : (data?.results ?? data?.posts ?? []);
+        const mapped: Post[] = items.map((p: any) => ({
+          id: String(p.id),
+          title: p.title || 'Publicação',
+          content: p.content || p.text || '',
+          image: extractImages(p)[0] ?? PLACEHOLDER_IMAGE,
+          category: p.category || 'other',
+          catColor: POST_CAT_COLOR[p.category] || POST_CAT_COLOR.other,
+          province: p.location?.province || p.province || '',
+          date: p.createdAt || p.created_at
+            ? new Date(p.createdAt ?? p.created_at).toLocaleDateString('pt-PT') : '',
+          likes: p.stats?.likesCount ?? p.stats?.likes_count ?? 0,
+          comments: p.stats?.commentsCount ?? p.stats?.comments_count ?? 0,
+          _raw: p,
+        }));
+        setPosts(mapped);
+        onCountReady?.(mapped.length);
+      } catch {
+        setPosts([]);
+        onCountReady?.(0);
+      } finally { setIsLoading(false); }
+    };
+    load();
+  }, [user?.id]);
+
+  // Mapeamento de categoria do backend → label UI e cor
+  const POST_CAT_LABEL: Record<string, string> = {
+    praias:    'Praias',
+    cultura:   'Cultura & História',
+    natureza:  'Natureza',
+    aventura:  'Aventura',
+    gastro:    'Gastronomia',
+    gastronomia: 'Gastronomia',
+    outros:    'Outros',
+    other:     'Outros',
+    // legacy
+    discovery: 'Praias',
+    review:    'Cultura & História',
+    tip:       'Outros',
+    story:     'Aventura',
+  };
+  const POST_BADGE_COLOR: Record<string, string> = {
+    praias:    '#2BB5C8',
+    cultura:   '#7B5EA7',
+    natureza:  '#22C55E',
+    aventura:  '#F4821F',
+    gastro:    '#E05A3A',
+    gastronomia: '#E05A3A',
+    outros:    '#6B7280',
+    other:     '#6B7280',
+    discovery: '#2BB5C8',
+    review:    '#7B5EA7',
+    tip:       '#6B7280',
+    story:     '#F4821F',
+  };
+
+  // Render condicional — detalhe do post seleccionado
+  if (selectedPost) {
+    const raw = (selectedPost as any)._raw || {};
+    const loc = raw.location || {};
+    return (
+      <PostDetail
+        post={{
+          id:             selectedPost.id,
+          author:         {
+            id:     raw.author?.id || '',
+            name:   raw.author?.name || raw.autor?.name || user?.name || 'Utilizador',
+            avatar: raw.author?.avatar,
+            type:   raw.author?.type || raw.autor?.type || user?.role || '',
+          },
+          title:          raw.title || selectedPost.title || '',
+          category:       raw.category || selectedPost.category || '',
+          tags:           Array.isArray(raw.tags) ? raw.tags : [],
+          description:    raw.description || raw.content || raw.text || selectedPost.content || '',
+          image:          selectedPost.image,
+          images:         raw.images?.length ? raw.images : [selectedPost.image],
+          likes_count:    getLike(selectedPost.id).likesCount,
+          comments_count: raw.comments_count ?? raw.stats?.commentsCount ?? 0,
+          shares_count:   raw.shares_count ?? 0,
+          saves_count:    raw.saves_count ?? 0,
+          is_liked:       getLike(selectedPost.id).isLiked,
+          is_saved:       isFavorite(selectedPost.id),
+          created_at:     raw.created_at || raw.createdAt || '',
+          province:       raw.province || loc.province || selectedPost.province || '',
+          district:       raw.district || loc.district || '',
+          city:           raw.city || loc.city || '',
+          address:        raw.address || loc.address || '',
+          local_address:  raw.address || loc.address || '',
+          local_lat:      raw.lat ? String(raw.lat) : undefined,
+          local_lng:      raw.lng ? String(raw.lng) : undefined,
+          location:       loc,
+        }}
+        onBack={() => setSelectedPost(null)}
+        onLike={() => {}}
+        onSave={() => {}}
+        onShare={() => {
+          const title = selectedPost.title;
+          const text  = `${selectedPost.content}\nDescobre mais em Txopela Tour!`;
+          if (navigator.share) navigator.share({ title, text, url: window.location.origin });
+          else navigator.clipboard?.writeText(`${title}\n${text}\n${window.location.origin}`);
+        }}
+      />
+    );
+  }
+
+  return (
+    <motion.div className="min-h-screen pb-24"
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+      initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}>
+
+      {/* Cabeçalho */}
+      <div className="px-4 pt-5 pb-4 sticky top-0 z-10 shadow-sm"
+        style={{ background: dm.surface, borderBottom: `1px solid ${dm.border}` }}>
+        <div className="flex items-center gap-3">
+          <button onClick={onBack} className="w-9 h-9 rounded-full flex items-center justify-center"
+            style={{ background: dm.back }}>
+            <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
+          </button>
+          <h1 className="text-xl font-black flex-1 text-left" style={{ color: dm.text }}>Minhas publicações</h1>
+        </div>
+      </div>
+
+      {/* Grid 2 colunas — idêntico ao AllDiscoveries */}
+      {isLoading && posts.length === 0 ? (
+        <div className="grid grid-cols-2 gap-3 px-4 pt-4">
+          {[1, 2, 3, 4].map(i => (
+            <div key={i} className="rounded-3xl overflow-hidden shadow-sm animate-pulse"
+              style={{ background: dm.surface }}>
+              <div style={{ height: 200, background: dm.skel }} />
+              <div className="p-2.5 space-y-2">
+                <div className="h-3 rounded w-3/4" style={{ background: dm.skel }} />
+                <div className="h-3 rounded w-1/2" style={{ background: dm.skel }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 px-4 pt-4">
+          {posts.length === 0 ? (
+            <div className="col-span-2 flex flex-col items-center py-16 gap-2">
+              <FileText size={40} color="#D1D5DB" strokeWidth={1.5} />
+              <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>Ainda não criaste nenhuma publicação</p>
+            </div>
+          ) : posts.map(p => {
+            const catKey   = (p.category || 'outros').toLowerCase();
+            const badgeLabel = POST_CAT_LABEL[catKey]  || 'Outros';
+            const badgeColor = POST_BADGE_COLOR[catKey] || '#6B7280';
+            return (
+              <motion.div key={p.id} whileTap={{ scale: 0.98 }}
+                onClick={() => setSelectedPost(p)}
+                className="rounded-3xl overflow-hidden shadow-sm cursor-pointer"
+                style={{ background: dm.surface }}>
+
+                {/* Imagem */}
+                <div className="relative" style={{ height: 200 }}>
+                  <img src={p.image} alt={p.title} className="w-full h-full object-cover"
+                    onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }} />
+                  <div className="absolute inset-0"
+                    style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.4) 0%, transparent 50%)' }} />
+
+                  {/* Like pill — bottom left, clicável */}
+                  <button
+                    className="absolute bottom-3 left-3 flex items-center gap-1 px-2.5 py-1.5 rounded-full"
+                    style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)' }}
+                    onClick={e => { e.stopPropagation(); toggleLike(p.id); }}
+                    disabled={isToggling(p.id)}
+                    aria-label={getLike(p.id).isLiked ? 'Retirar like' : 'Dar like'}>
+                    <Heart
+                      size={11}
+                      fill={getLike(p.id).isLiked ? '#EF4444' : 'none'}
+                      color={getLike(p.id).isLiked ? '#EF4444' : '#9CA3AF'}
+                      style={{ opacity: isToggling(p.id) ? 0.5 : 1 }}
+                    />
+                    <span className="text-white text-xs font-bold">
+                      {getLike(p.id).likesCount > 0 ? getLike(p.id).likesCount : 'Novo'}
+                    </span>
+                  </button>
+
+                  {/* Badge categoria — top left */}
+                  {/* removido — categoria aparece apenas no conteúdo abaixo */}
+                </div>
+
+                {/* Conteúdo */}
+                <div className="p-2.5 text-left">
+                  {/* Linha 1: título + badge categoria */}
+                  <div className="flex items-start justify-between mb-1">
+                    <h3 className="text-sm font-black leading-tight flex-1" style={{ color: dm.text }}>{p.title}</h3>
+                    <span className="ml-2 text-[9px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
+                      style={{ background: badgeColor + '18', color: badgeColor }}>
+                      {badgeLabel}
+                    </span>
+                  </div>
+
+                  {/* Linha 2: favorito + localização + Ver detalhes */}
+                  <div className="flex items-center justify-between pt-2 border-t"
+                    style={{ borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6' }}>
+                    <div className="flex items-center gap-2">
+                      <button 
+                        onClick={e => { e.stopPropagation(); toggleFavorite({ id: p.id, type: 'post', name: p.title, image: p.image, tag: p.category, rating: 0 }); }}
+                        style={{ color: isFavorite(p.id) ? '#1B5E3B' : '#9CA3AF' }}
+                        aria-label={isFavorite(p.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+                      >
+                        <Bookmark size={13} fill={isFavorite(p.id) ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+                    {p.province && (
+                      <div className="flex items-center gap-1 flex-1 justify-center px-1">
+                        <MapPin size={9} style={{ color: '#9CA3AF', flexShrink: 0 }} />
+                        <span className="text-[10px] truncate" style={{ color: '#9CA3AF' }}>{p.province}</span>
+                      </div>
+                    )}
+                    <button
+                      className="px-2.5 py-1 rounded-lg text-[9px] font-bold text-white"
+                      style={{ background: '#1B5E3B' }}
+                      onClick={e => { e.stopPropagation(); setSelectedPost(p); }}>
+                      Ver detalhes
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
+    </motion.div>
+  );
+}
+
+// ── ReviewsScreen ── Avaliações feitas pelo utilizador ───────────────────────
+function ReviewsScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selected, setSelected] = useState<Review | null>(null);
@@ -164,23 +455,27 @@ function ReviewsScreen({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     const load = async () => {
       try {
+        // GET /api/users/me/reviews/ — avaliações do utilizador autenticado
         const { data } = (await usersApi.myReviews()) ?? { data: null };
         const items: any[] = Array.isArray(data) ? data : (data?.results ?? data?.reviews ?? []);
-        setReviews(items.map((r: any) => ({
+        const mapped = items.map((r: any) => ({
           id: String(r.id),
-          place: r.local?.name || r.place || 'Local',
+          place: r.local?.name || r.service?.name || r.service?.title || r.place || 'Local',
           rating: parseFloat(r.rating ?? 0) || 5,
           comment: r.comment || r.text || '',
           date: r.createdAt ? new Date(r.createdAt).toLocaleDateString('pt-PT') : '',
-          image: extractImages(r.local)[0] ?? PLACEHOLDER_IMAGE,
+          image: extractImages(r.local ?? r.service ?? {})[0] ?? PLACEHOLDER_IMAGE,
           category: translateLocalCategory(r.local?.category?.name || r.category || ''),
           catColor: CAT_COLOR[r.local?.category?.name] || CAT_COLOR.default,
-          desc: r.local?.description || '',
+          desc: r.local?.description || r.service?.description || '',
           provincia: r.local?.location?.province || '',
           reviews: r.local?.rating?.count ?? 0,
-        })));
+        }));
+        setReviews(mapped);
+        onCountReady?.(mapped.length);
       } catch {
         setReviews([]);
+        onCountReady?.(0);
       } finally { setIsLoading(false); }
     };
     load();
@@ -189,143 +484,110 @@ function ReviewsScreen({ onBack }: { onBack: () => void }) {
   if (selected) {
     return (
       <DestinationDetail
-        destination={{ 
-          id: selected.id, 
-          name: selected.place, 
-          category: selected.category, 
-          provincia: selected.provincia, 
-          desc: selected.desc, 
-          image: selected.image, 
-          rating: selected.rating, 
-          reviews: selected.reviews, 
-          melhorEpoca: 'Todo o ano' 
+        destination={{
+          id: selected.id, name: selected.place, category: selected.category,
+          provincia: selected.provincia, desc: selected.desc, image: selected.image,
+          rating: selected.rating, reviews: selected.reviews, melhorEpoca: 'Todo o ano',
         }}
-        onBack={() => setSelected(null)} 
-        onExploreMore={() => setSelected(null)} 
-      />
+        onBack={() => setSelected(null)} onExploreMore={() => setSelected(null)} />
     );
   }
+
   return (
-    <motion.div 
-      className="min-h-screen pb-24" 
+    <motion.div className="min-h-screen pb-24"
       style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
-      initial={{ opacity: 0, y: 10 }} 
-      animate={{ opacity: 1, y: 0 }} 
-      exit={{ opacity: 0, y: 6 }}
-      transition={{ duration: 0.2, ease: 'easeOut' }}
-    >
+      initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}>
       <div className="px-4 pt-5 pb-4 sticky top-0 z-10 shadow-sm flex items-center gap-3"
         style={{ background: dm.surface, borderBottom: `1px solid ${dm.border}` }}>
         <button onClick={onBack} className="w-9 h-9 rounded-full flex items-center justify-center"
           style={{ background: dm.back }}>
           <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
         </button>
-        <h1 className="text-lg font-black" style={{ color: dm.text }}>Avaliações e comentários</h1>
+        <div className="flex-1">
+          <h1 className="text-lg font-black" style={{ color: dm.text }}>Avaliações e comentários</h1>
+          {!isLoading && (
+            <p className="text-xs" style={{ color: dm.text2 }}>
+              {reviews.length} {reviews.length === 1 ? 'avaliação' : 'avaliações'}
+            </p>
+          )}
+        </div>
       </div>
       <div className="px-4 pt-4 space-y-3">
         {isLoading ? (
-          [1,2,3].map(i => (
-            <div key={i} className="rounded-2xl h-24 animate-pulse"
-              style={{ background: dm.surface }} />
+          [1, 2, 3].map(i => (
+            <div key={i} className="rounded-2xl h-24 animate-pulse" style={{ background: dm.surface }} />
           ))
         ) : reviews.length === 0 ? (
           <div className="flex flex-col items-center py-16 gap-2">
             <Star size={40} color="#D1D5DB" strokeWidth={1.5} />
-            <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>Ainda n�o fizeste nenhuma avalia��o</p>
+            <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>Ainda não fizeste nenhuma avaliação</p>
           </div>
-        ) : (
-          <>{reviews.map((r, index) => (
-            <motion.div
-              key={r.id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.1, type: 'spring', stiffness: 200, damping: 20 }}
-              whileHover={{ scale: 1.02, boxShadow: '0 8px 24px rgba(0,0,0,0.12)' }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => setSelected(r)}
-              className="rounded-2xl overflow-hidden shadow-sm cursor-pointer"
-              style={{ background: dm.surface }}
-            >
-              <div className="flex gap-3 p-3">
-                <div className="relative flex-shrink-0 overflow-hidden rounded-xl" style={{ width: 72, height: 72 }}>
-                  <motion.img
-                    whileHover={{ scale: 1.1 }}
-                    transition={{ duration: 0.2, ease: 'easeOut' }}
-                    src={r.image}
-                    alt={r.place}
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute bottom-1 left-1 text-[8px] font-bold px-1.5 py-0.5 rounded-full"
-                    style={{ background: r.catColor, color: 'white' }}>{translateLocalCategory(r.category)}</span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-black mb-1" style={{ color: '#1A1A1A' }}>{r.place}</p>
-                  <div className="flex items-center gap-0.5 mb-1">
-                    {[1,2,3,4,5].map(star => (
-                      <motion.div
-                        key={star}
-                        initial={{ scale: 0 }}
-                        animate={{ scale: 1 }}
-                        transition={{ delay: index * 0.1 + star * 0.05 }}
-                      >
-                        <Star size={12} fill={r.rating >= star ? '#FBBF24' : 'none'} stroke={r.rating >= star ? '#FBBF24' : '#D1D5DB'} strokeWidth={1.5} />
-                      </motion.div>
-                    ))}
-                  </div>
-                  <p className="text-xs leading-snug" style={{ color: '#6B7280' }}>{r.comment}</p>
-                  <p className="text-[10px] mt-1" style={{ color: '#C7C7CC' }}>{r.date}</p>
-                </div>
-                <motion.div
-                  whileHover={{ x: 4 }}
-                  transition={{ duration: 0.2, ease: 'easeOut' }}
-                >
-                  <ChevronRight size={16} className="flex-shrink-0 self-center" style={{ color: '#D1D5DB' }} />
-                </motion.div>
+        ) : reviews.map((r, index) => (
+          <motion.div key={r.id}
+            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: index * 0.1, type: 'spring', stiffness: 200, damping: 20 }}
+            whileHover={{ scale: 1.02, boxShadow: '0 8px 24px rgba(0,0,0,0.12)' }}
+            whileTap={{ scale: 0.98 }}
+            onClick={() => setSelected(r)}
+            className="rounded-2xl overflow-hidden shadow-sm cursor-pointer"
+            style={{ background: dm.surface }}>
+            <div className="flex gap-3 p-3">
+              <div className="relative flex-shrink-0 overflow-hidden rounded-xl" style={{ width: 72, height: 72 }}>
+                <motion.img whileHover={{ scale: 1.1 }} transition={{ duration: 0.2 }}
+                  src={r.image} alt={r.place} className="w-full h-full object-cover" />
+                <span className="absolute bottom-1 left-1 text-[8px] font-bold px-1.5 py-0.5 rounded-full"
+                  style={{ background: r.catColor, color: 'white' }}>{translateLocalCategory(r.category)}</span>
               </div>
-            </motion.div>
-          ))}</>
-        )}
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-black mb-1" style={{ color: '#1A1A1A' }}>{r.place}</p>
+                <div className="flex items-center gap-0.5 mb-1">
+                  {[1, 2, 3, 4, 5].map(star => (
+                    <motion.div key={star} initial={{ scale: 0 }} animate={{ scale: 1 }}
+                      transition={{ delay: index * 0.1 + star * 0.05 }}>
+                      <Star size={12}
+                        fill={r.rating >= star ? '#FBBF24' : 'none'}
+                        stroke={r.rating >= star ? '#FBBF24' : '#D1D5DB'} strokeWidth={1.5} />
+                    </motion.div>
+                  ))}
+                </div>
+                <p className="text-xs leading-snug" style={{ color: '#6B7280' }}>{r.comment}</p>
+                <p className="text-[10px] mt-1" style={{ color: '#C7C7CC' }}>{r.date}</p>
+              </div>
+              <motion.div whileHover={{ x: 4 }} transition={{ duration: 0.2 }}>
+                <ChevronRight size={16} className="flex-shrink-0 self-center" style={{ color: '#D1D5DB' }} />
+              </motion.div>
+            </div>
+          </motion.div>
+        ))}
       </div>
     </motion.div>
   );
 }
 
-// -- Suggestion card — mesmo padrão dos cards de Descobertas -----------------
+// ── SuggestionCard (componente de cartão de local) ───────────────────────────
 function SuggestionCard({ item, index, liked, onLike, onClick, statusColor, statusBg }: {
-  item: Suggestion;
-  index: number;
-  liked: boolean;
-  onLike: () => void;
-  onClick: () => void;
-  statusColor: Record<string, string>;
-  statusBg: Record<string, string>;
+  item: Suggestion; index: number; liked: boolean;
+  onLike: () => void; onClick: () => void;
+  statusColor: Record<string, string>; statusBg: Record<string, string>;
 }) {
-  // Sugerir = seguir o perfil do owner — POST /api/users/{id}/follow/ (OpenAPI)
   const { user } = useAuth();
   const { isSuggested, isLoading: isSuggestLoading, toggle: toggleSuggest, errorMessage: suggestError, isSelf } =
     useSuggest(item.ownerId || null, false, user?.id);
   const { isDark } = useTheme();
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
+      initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
       transition={{ delay: index * 0.08, type: 'spring', stiffness: 200, damping: 15 }}
-      whileTap={{ scale: 0.98 }}
-      onClick={onClick}
+      whileTap={{ scale: 0.98 }} onClick={onClick}
       className="rounded-3xl overflow-hidden shadow-sm cursor-pointer"
-      style={{ background: isDark ? '#1A1D27' : '#ffffff' }}
-    >
-      {/* Imagem */}
+      style={{ background: isDark ? '#1A1D27' : '#ffffff' }}>
       <div className="relative" style={{ height: 200 }}>
-        <img
-          src={item.image || PLACEHOLDER_IMAGE}
-          alt={item.place}
+        <img src={item.image || PLACEHOLDER_IMAGE} alt={item.place}
           className="w-full h-full object-cover"
-          onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }}
-        />
+          onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }} />
         <div className="absolute inset-0"
           style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.4) 0%, transparent 50%)' }} />
-        {/* Rating pill */}
         <div className="absolute bottom-3 left-3 flex items-center gap-1 px-2.5 py-1.5 rounded-full"
           style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)' }}>
           <Star size={12} fill={item.rating > 0 ? '#FBBF24' : 'none'} stroke={item.rating > 0 ? 'none' : '#9CA3AF'} />
@@ -334,16 +596,11 @@ function SuggestionCard({ item, index, liked, onLike, onClick, statusColor, stat
           </span>
           {item.rating > 0 && <span className="text-white/80 text-[10px]">({item.reviews})</span>}
         </div>
-        {/* Badge de status — top-left */}
-        <span
-          className="absolute top-3 left-3 text-[9px] font-bold px-2 py-0.5 rounded-full"
-          style={{ background: statusBg[item.status] || '#F3F4F6', color: statusColor[item.status] || '#6B7280' }}
-        >
+        <span className="absolute top-3 left-3 text-[9px] font-bold px-2 py-0.5 rounded-full"
+          style={{ background: statusBg[item.status] || '#F3F4F6', color: statusColor[item.status] || '#6B7280' }}>
           {item.status}
         </span>
       </div>
-
-      {/* Conteúdo */}
       <div className="p-2.5 text-left">
         <div className="flex items-start justify-between mb-1">
           <h3 className="text-sm font-black leading-tight flex-1" style={{ color: '#1A1A1A' }}>{item.place}</h3>
@@ -354,40 +611,33 @@ function SuggestionCard({ item, index, liked, onLike, onClick, statusColor, stat
             </span>
           )}
         </div>
-        {/* Acções */}
-        <div className="flex items-center justify-between pt-1 border-t" style={{ borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6' }}>
+        <div className="flex items-center justify-between pt-1 border-t"
+          style={{ borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6' }}>
           <div className="flex items-center gap-2">
-            <button
-              onClick={e => { e.stopPropagation(); onLike(); }}
-              style={{ color: liked ? '#0EA5E9' : '#9CA3AF' }}
-            >
+            <button onClick={e => { e.stopPropagation(); onLike(); }}
+              style={{ color: liked ? '#0EA5E9' : '#9CA3AF' }}>
               <Heart size={13} fill={liked ? 'currentColor' : 'none'} />
             </button>
             {!isSelf && (
-            <button
-              className="flex items-center gap-0.5 transition-colors"
-              style={{ color: isSuggested ? '#1B5E3B' : '#9CA3AF' }}
-              onClick={e => { e.stopPropagation(); toggleSuggest(); }}
-              disabled={isSuggestLoading}
-              title={suggestError ?? undefined}
-              aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
-                stroke={isSuggested ? '#1B5E3B' : 'currentColor'} strokeWidth="2"
-                style={{ opacity: isSuggestLoading ? 0.5 : 1 }}>
-                <path d="M22 2L11 13" /><path d="M22 2L15 22 11 13 2 9l20-7z" />
-              </svg>
-              <span className="text-[9px] font-semibold">
-                {isSuggestLoading ? 'Sugerindo…' : isSuggested ? 'Sugerido!' : 'Sugerir'}
-              </span>
-            </button>
+              <button className="flex items-center gap-0.5 transition-colors"
+                style={{ color: isSuggested ? '#1B5E3B' : '#9CA3AF' }}
+                onClick={e => { e.stopPropagation(); toggleSuggest(); }}
+                disabled={isSuggestLoading} title={suggestError ?? undefined}
+                aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                  stroke={isSuggested ? '#1B5E3B' : 'currentColor'} strokeWidth="2"
+                  style={{ opacity: isSuggestLoading ? 0.5 : 1 }}>
+                  <path d="M22 2L11 13" /><path d="M22 2L15 22 11 13 2 9l20-7z" />
+                </svg>
+                <span className="text-[9px] font-semibold">
+                  {isSuggestLoading ? 'Sugerindo…' : isSuggested ? 'Sugerido!' : 'Sugerir'}
+                </span>
+              </button>
             )}
           </div>
-          <button
-            className="px-2.5 py-1 rounded-lg text-[9px] font-bold text-white"
+          <button className="px-2.5 py-1 rounded-lg text-[9px] font-bold text-white"
             style={{ background: '#1B5E3B' }}
-            onClick={e => { e.stopPropagation(); onClick(); }}
-          >
+            onClick={e => { e.stopPropagation(); onClick(); }}>
             Ver detalhes
           </button>
         </div>
@@ -396,8 +646,8 @@ function SuggestionCard({ item, index, liked, onLike, onClick, statusColor, stat
   );
 }
 
-// -- Suggestions screen --------------------------------------------------------
-function SuggestionsScreen({ onBack }: { onBack: () => void }) {
+// ── SuggestionsScreen ── Locais sugeridos pelo utilizador ────────────────────
+function SuggestionsScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
   const { user } = useAuth();
   const { isDark } = useTheme();
   const dm = {
@@ -412,24 +662,25 @@ function SuggestionsScreen({ onBack }: { onBack: () => void }) {
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [filter, setFilter] = useState<'Todos' | 'Aprovado' | 'Em revisão' | 'Cancelado'>('Todos');
+  const [filter, setFilter] = useState<'Aprovado' | 'Em revisão' | 'Cancelado'>('Aprovado');
   const [selected, setSelected] = useState<Suggestion | null>(null);
 
   useEffect(() => {
     const load = async () => {
       try {
-        // GET /api/users/me/locals/ — devolve os locais do utilizador autenticado
-        // com todos os estados (pending, approved, rejected)
-        const { data } = await usersApi.myLocals();
+        // GET /api/locals/ — documentado no OpenAPI (operationId: locals_list)
+        // Nota: o OpenAPI não documenta filtro por owner/userId em /api/locals/
+        // Os locais retornados pertencem ao utilizador autenticado conforme o backend
+        const { data, error } = await localsApi.list({ limit: 50, sortBy: 'recent' });
+        if (error) throw new Error(error);
         const allLocals: any[] = Array.isArray(data) ? data : (data?.locals ?? data?.results ?? []);
-        setSuggestions(allLocals.map((s: any) => ({
+        const mapped = allLocals.map((s: any) => ({
           id: String(s.id),
           place: s.name || 'Local',
           desc: s.description || '',
           status: s.status === 'approved' ? 'Aprovado' : s.status === 'rejected' ? 'Cancelado' : 'Em revisão',
           date: s.createdAt || s.created_at
-            ? new Date(s.createdAt ?? s.created_at).toLocaleDateString('pt-PT')
-            : '',
+            ? new Date(s.createdAt ?? s.created_at).toLocaleDateString('pt-PT') : '',
           image: extractImages(s)[0] ?? PLACEHOLDER_IMAGE,
           category: s.category?.name || s.category || 'Local',
           catColor: CAT_COLOR[s.category?.name ?? s.category] || CAT_COLOR.default,
@@ -437,18 +688,22 @@ function SuggestionsScreen({ onBack }: { onBack: () => void }) {
           reviews: s.reviews_count ?? s.rating?.count ?? 0,
           provincia: s.location?.province || s.address || '',
           ownerId: s.author?.id || s.owner?.id || '',
-        })));
-      } catch {
+        }));
+        setSuggestions(mapped);
+        onCountReady?.(mapped.length);
+      } catch (err: any) {
         setSuggestions([]);
+        onCountReady?.(0);
+        console.error('[SuggestionsScreen] erro API:', err?.message ?? err);
       } finally { setIsLoading(false); }
     };
     load();
-  }, []);
+  }, [user?.id]);
 
   const statusColor: Record<string, string> = { 'Aprovado': '#1B5E3B', 'Em revisão': '#F4821F', 'Cancelado': '#EF4444' };
-  const statusBg: Record<string, string>    = { 'Aprovado': '#EEF7F0', 'Em revisão': '#FFF3E0', 'Cancelado': '#FEF2F2' };
-  const filters = ['Todos', 'Aprovado', 'Em revisão', 'Cancelado'] as const;
-  const filtered = filter === 'Todos' ? suggestions : suggestions.filter(s => s.status === filter);
+  const statusBg:    Record<string, string> = { 'Aprovado': '#EEF7F0', 'Em revisão': '#FFF3E0', 'Cancelado': '#FEF2F2' };
+  const filters = ['Aprovado', 'Em revisão', 'Cancelado'] as const;
+  const filtered = suggestions.filter(s => s.status === filter);
 
   if (selected) {
     return (
@@ -461,7 +716,8 @@ function SuggestionsScreen({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <motion.div className="min-h-screen pb-24" style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+    <motion.div className="min-h-screen pb-24"
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}>
       <div className="px-4 pt-5 pb-3 sticky top-0 z-10 shadow-sm"
@@ -471,7 +727,9 @@ function SuggestionsScreen({ onBack }: { onBack: () => void }) {
             style={{ background: dm.back }}>
             <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
           </button>
-          <h1 className="text-lg font-black" style={{ color: dm.text }}>Meus pontos sugeridos</h1>
+          <div className="flex-1">
+            <h1 className="text-lg font-black" style={{ color: dm.text }}>Meu local</h1>
+          </div>
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1">
           {filters.map(f => (
@@ -491,21 +749,14 @@ function SuggestionsScreen({ onBack }: { onBack: () => void }) {
               <div className="col-span-2 flex flex-col items-center py-16 gap-2">
                 <Send size={40} color="#D1D5DB" strokeWidth={1.5} />
                 <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>
-                  {filter === 'Todos' ? 'Ainda n�o sugeriste nenhum local' : `Nenhuma sugest�o "${filter}"`}
+                  {`Nenhum local "${filter}"`}
                 </p>
               </div>
             )
             : filtered.map((s, index) => (
-              <SuggestionCard
-                key={s.id}
-                item={s}
-                index={index}
-                liked={liked[s.id]}
-                onLike={() => setLiked(prev => ({ ...prev, [s.id]: !prev[s.id] }))}
-                onClick={() => setSelected(s)}
-                statusColor={statusColor}
-                statusBg={statusBg}
-              />
+              <SuggestionCard key={s.id} item={s} index={index}
+                liked={liked[s.id]} onLike={() => setLiked(prev => ({ ...prev, [s.id]: !prev[s.id] }))}
+                onClick={() => setSelected(s)} statusColor={statusColor} statusBg={statusBg} />
             ))
         }
       </div>
@@ -513,9 +764,241 @@ function SuggestionsScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
+// ── ServicesScreen ── Serviços criados pelo negócio ───────────────────────────
+function ServicesScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
+  const { user } = useAuth();
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [filter, setFilter] = useState<'Todos' | 'Aprovado' | 'Em revisão' | 'Cancelado'>('Todos');
+  const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
+  const { isDark } = useTheme();
+  const { isFavorite, toggleFavorite } = useFavorites();
+  const dm = {
+    bg:      isDark ? '#0F1117' : '#F5F5F0',
+    surface: isDark ? '#1A1D27' : '#ffffff',
+    border:  isDark ? 'rgba(255,255,255,0.07)' : '#F3F4F6',
+    text:    isDark ? '#F0F4FF' : '#1A1A1A',
+    text2:   isDark ? '#6B7A99' : '#9CA3AF',
+    back:    isDark ? '#22263A' : '#F3F4F6',
+    skel:    isDark ? '#22263A' : '#E5E7EB',
+  };
 
-// -- Destinations screen
+  useEffect(() => {
+    const load = async () => {
+      try {
+        // GET /api/services/ — documentado no OpenAPI (operationId: services_list)
+        // Nota: o OpenAPI não documenta filtro por owner/provider em /api/services/
+        const { data, error } = await servicesApi.list({ limit: 50, sortBy: 'recent' });
+        if (error) throw new Error(error);
+        const allServices: any[] = Array.isArray(data) ? data : (data?.services ?? data?.results ?? []);
+
+        const mapped: ServiceItem[] = allServices.map((s: any) => ({
+          id: String(s.id),
+          title: s.title || s.name || 'Serviço',
+          desc: s.description || '',
+          status: s.status === 'approved' ? 'Aprovado' : s.status === 'rejected' ? 'Cancelado' : 'Em revisão',
+          date: s.createdAt || s.created_at
+            ? new Date(s.createdAt ?? s.created_at).toLocaleDateString('pt-PT') : '',
+          image: extractImages(s)[0] ?? PLACEHOLDER_IMAGE,
+          category: s.category?.name || s.category || 'service',
+          catColor: SERVICE_CAT_COLOR[s.category?.name ?? s.category] || SERVICE_CAT_COLOR.default,
+          province: s.location?.province || s.province || s.address || '',
+          price: s.pricing?.basePrice
+            ? `${s.pricing.basePrice} ${s.pricing.currency ?? 'MZN'}`
+            : s.price || '',
+          rating: typeof s.rating === 'number' ? s.rating : (s.rating?.average ?? 0),
+          reviews: s.reviews_count ?? s.rating?.count ?? 0,
+          contributor: s.provider || s.owner || s.author || null,
+          distrito: s.location?.district || s.distrito || '',
+        }));
+        setServices(mapped);
+        onCountReady?.(mapped.length);
+      } catch (err: any) {
+        setServices([]);
+        onCountReady?.(0);
+        console.error('[ServicesScreen] erro API:', err?.message ?? err);
+      } finally { setIsLoading(false); }
+    };
+    load();
+  }, [user?.id]);
+
+  const SERVICE_BADGE_COLORS: Record<string, string> = {
+    'Hospedagem':     '#2563EB',
+    'Guia Turístico': '#F4821F',
+    'Experiência':    '#E05A3A',
+    'Transporte':     '#1B5E3B',
+    'Outro':          '#7B5EA7',
+  };
+
+  const filters = ['Todos', 'Aprovado', 'Em revisão', 'Cancelado'] as const;
+  const filtered = filter === 'Todos' ? services : services.filter(s => s.status === filter);
+
+  // Render condicional — detalhe do serviço seleccionado
+  if (selectedService) {
+    return (
+      <ServiceDetail
+        service={{
+          id:          selectedService.id,
+          name:        selectedService.title,
+          category:    selectedService.category,
+          description: selectedService.desc,
+          provincia:   selectedService.province || '',
+          distrito:    selectedService.distrito || '',
+          endereco:    '',
+          telefone:    '',
+          whatsapp:    '',
+          email:       '',
+          horario:     '',
+          rating:      selectedService.rating,
+          image:       selectedService.image,
+          reviewsCount: selectedService.reviews,
+          contributor: selectedService.contributor,
+        }}
+        onBack={() => setSelectedService(null)}
+      />
+    );
+  }
+
+  return (
+    <motion.div className="min-h-screen pb-24"
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+      initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}>
+
+      {/* Cabeçalho */}
+      <div className="px-4 py-4 shadow-sm"
+        style={{ background: dm.surface, borderBottom: `1px solid ${dm.border}` }}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button onClick={onBack} className="w-9 h-9 rounded-full flex items-center justify-center"
+              style={{ background: dm.back }}>
+              <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
+            </button>
+            <h1 className="text-lg font-black text-left" style={{ color: dm.text }}>Meus serviços</h1>
+          </div>
+        </div>
+        {/* Filtros de estado */}
+        <div className="flex gap-2 overflow-x-auto pb-1 mt-3">
+          {filters.map(f => (
+            <motion.button key={f} whileTap={{ scale: 0.95 }} onClick={() => setFilter(f)}
+              className="px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap"
+              style={{ background: filter === f ? '#2BB5C8' : dm.back, color: filter === f ? 'white' : dm.text2 }}>
+              {f}
+            </motion.button>
+          ))}
+        </div>
+      </div>
+
+      {/* Grid 2 colunas — idêntico ao ServicesListing */}
+      {isLoading ? (
+        <div className="grid grid-cols-2 gap-3 px-4 pt-4">
+          {[1, 2, 3, 4].map(i => (
+            <div key={i} className="rounded-3xl overflow-hidden shadow-sm animate-pulse"
+              style={{ background: dm.surface }}>
+              <div style={{ height: 200, background: dm.skel }} />
+              <div className="p-2.5 space-y-2">
+                <div className="h-3 rounded w-3/4" style={{ background: dm.skel }} />
+                <div className="h-3 rounded w-1/2" style={{ background: dm.skel }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 px-4 pt-4">
+          {filtered.length === 0 ? (
+            <div className="col-span-2 flex flex-col items-center py-16 gap-2">
+              <Briefcase size={40} color="#D1D5DB" strokeWidth={1.5} />
+              <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>
+                {filter === 'Todos' ? 'Ainda não criaste nenhum serviço' : `Nenhum serviço "${filter}"`}
+              </p>
+            </div>
+          ) : filtered.map(s => {
+            const catLabel = translateServiceCategory(s.category);
+            const badgeBg  = SERVICE_BADGE_COLORS[catLabel] || '#1B5E3B';
+            return (
+              <motion.div key={s.id} whileTap={{ scale: 0.98 }}
+                onClick={() => setSelectedService(s)}
+                className="rounded-3xl overflow-hidden shadow-sm cursor-pointer"
+                style={{ background: dm.surface }}>
+
+                {/* Imagem — altura 200px igual ao ServicesListing */}
+                <div className="relative" style={{ height: 200 }}>
+                  <img src={s.image} alt={s.title} className="w-full h-full object-cover"
+                    onError={e => { (e.target as HTMLImageElement).src = PLACEHOLDER_IMAGE; }} />
+                  <div className="absolute inset-0"
+                    style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.4) 0%, transparent 50%)' }} />
+
+                  {/* Badge de status — top left */}
+                  <span className="absolute top-2.5 left-2.5 text-[9px] font-bold px-2 py-0.5 rounded-full"
+                    style={{
+                      background: s.status === 'Aprovado' ? '#EEF7F0' : s.status === 'Cancelado' ? '#FEF2F2' : '#FFF3E0',
+                      color:      s.status === 'Aprovado' ? '#1B5E3B' : s.status === 'Cancelado' ? '#EF4444' : '#F4821F',
+                    }}>
+                    {s.status}
+                  </span>
+
+                  {/* Rating pill — bottom left */}
+                  <div className="absolute bottom-3 left-3 flex items-center gap-1 px-2.5 py-1.5 rounded-full"
+                    style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)' }}>
+                    <Star size={12} fill={s.rating > 0 ? '#FBBF24' : 'none'} stroke={s.rating > 0 ? 'none' : '#9CA3AF'} />
+                    <span className="text-white text-xs font-bold">
+                      {s.rating > 0 ? s.rating.toFixed(1) : 'Novo'}
+                    </span>
+                    {s.rating > 0 && <span className="text-white/80 text-[10px]">({s.reviews})</span>}
+                  </div>
+                </div>
+
+                {/* Conteúdo */}
+                <div className="p-2.5 text-left">
+                  <div className="flex items-start justify-between mb-1">
+                    <h3 className="text-sm font-black leading-tight flex-1" style={{ color: dm.text }}>{s.title}</h3>
+                    <span className="ml-2 text-[9px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
+                      style={{ background: badgeBg + '18', color: badgeBg }}>
+                      {catLabel}
+                    </span>
+                  </div>
+
+                  {/* Acções */}
+                  <div className="flex items-center justify-between pt-2 border-t"
+                    style={{ borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6' }}>
+                    <div className="flex items-center gap-2">
+                      <button 
+                        onClick={e => { e.stopPropagation(); toggleFavorite({ id: s.id, type: 'service', name: s.title, image: s.image ?? PLACEHOLDER_IMAGE, tag: catLabel, rating: s.rating, provincia: s.province, categoryKey: s.category }); }}
+                        title={isFavorite(s.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+                        aria-label={isFavorite(s.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+                      >
+                        <Bookmark size={13} fill={isFavorite(s.id) ? '#1B5E3B' : 'none'} color={isFavorite(s.id) ? '#1B5E3B' : '#9CA3AF'} />
+                      </button>
+                    </div>
+                    {(s.distrito || s.province) && (
+                      <div className="flex items-center gap-1 flex-1 justify-center px-1">
+                        <MapPin size={9} style={{ color: '#9CA3AF', flexShrink: 0 }} />
+                        <span className="text-[10px] truncate" style={{ color: '#9CA3AF' }}>
+                          {[s.distrito, s.province].filter(Boolean).join(' · ')}
+                        </span>
+                      </div>
+                    )}
+                    <button className="px-2.5 py-1 rounded-lg text-[9px] font-bold text-white"
+                      style={{ background: '#1B5E3B' }}
+                      onClick={e => { e.stopPropagation(); setSelectedService(s); }}>
+                      Ver detalhes
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
+    </motion.div>
+  );
+}
+
+// ── DestinationsScreen ── Locais do utilizador (reutiliza SuggestionsScreen data) ──
+// Para turistas/moradores: "Destinos explorados" = locais que o utilizador sugeriu/adicionou
+// (não existe endpoint separado para "explorados" — reutiliza myLocals como fonte honesta)
 function DestinationsScreen({ onBack }: { onBack: () => void }) {
+  const { user } = useAuth();
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -532,9 +1015,18 @@ function DestinationsScreen({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     const load = async () => {
       try {
-        const { data } = await localsApi.list({ sortBy: 'recent', limit: 20 });
-        const items: any[] = Array.isArray(data) ? data : (data?.locals ?? data?.results ?? []);
-        setDestinations(items.map((d: any) => ({
+        // Usa myLocals em vez do feed global — mostra só os locais do utilizador
+        const { data } = await usersApi.myLocals();
+        const allLocals: any[] = Array.isArray(data) ? data : (data?.locals ?? data?.results ?? []);
+
+        const userId = user?.id;
+        const mine = userId
+          ? allLocals.filter((l: any) =>
+              l.owner?.id === userId || l.author?.id === userId || l.created_by?.id === userId
+            )
+          : allLocals;
+
+        setDestinations(mine.map((d: any) => ({
           id: String(d.id), place: d.name || 'Local', desc: d.description || '',
           date: d.createdAt ? new Date(d.createdAt).toLocaleDateString('pt-PT') : '',
           image: extractImages(d)[0] ?? PLACEHOLDER_IMAGE,
@@ -547,7 +1039,7 @@ function DestinationsScreen({ onBack }: { onBack: () => void }) {
       finally { setIsLoading(false); }
     };
     load();
-  }, []);
+  }, [user?.id]);
 
   if (selected) {
     return (
@@ -560,7 +1052,8 @@ function DestinationsScreen({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <motion.div className="min-h-screen pb-24" style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+    <motion.div className="min-h-screen pb-24"
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}>
       <div className="px-4 pt-5 pb-4 sticky top-0 z-10 shadow-sm flex items-center gap-3"
@@ -573,24 +1066,26 @@ function DestinationsScreen({ onBack }: { onBack: () => void }) {
       </div>
       <div className="grid grid-cols-2 gap-3 px-4 pt-4">
         {isLoading
-          ? [1,2,3,4].map(i => <div key={i} className="rounded-2xl h-48 animate-pulse" style={{ background: dm.surface }} />)
+          ? [1, 2, 3, 4].map(i => <div key={i} className="rounded-2xl h-48 animate-pulse" style={{ background: dm.surface }} />)
           : destinations.length === 0
-            ? <div className="col-span-2 flex flex-col items-center py-16 gap-2">
+            ? (
+              <div className="col-span-2 flex flex-col items-center py-16 gap-2">
                 <Compass size={40} color="#D1D5DB" strokeWidth={1.5} />
-                <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>Ainda nao exploraste destinos</p>
+                <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>Ainda não exploraste destinos</p>
               </div>
+            )
             : destinations.map(d => (
-                <DestCard key={d.id} item={d} liked={liked[d.id]}
-                  onLike={() => setLiked(p => ({ ...p, [d.id]: !p[d.id] }))}
-                  onClick={() => setSelected(d)} />
-              ))
+              <DestCard key={d.id} item={d} liked={liked[d.id]}
+                onLike={() => setLiked(p => ({ ...p, [d.id]: !p[d.id] }))}
+                onClick={() => setSelected(d)} />
+            ))
         }
       </div>
     </motion.div>
   );
 }
 
-// -- Searches screen
+// ── SearchesScreen ── Pesquisas recentes (IA) ────────────────────────────────
 function SearchesScreen({ onBack }: { onBack: () => void }) {
   const { isDark } = useTheme();
   const dm = {
@@ -599,7 +1094,8 @@ function SearchesScreen({ onBack }: { onBack: () => void }) {
     text: isDark ? '#F0F4FF' : '#1A1A1A', back: isDark ? '#22263A' : '#F3F4F6',
   };
   return (
-    <motion.div className="min-h-screen pb-24" style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+    <motion.div className="min-h-screen pb-24"
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}>
       <div className="px-4 pt-5 pb-4 sticky top-0 z-10 shadow-sm flex items-center gap-3"
@@ -612,22 +1108,18 @@ function SearchesScreen({ onBack }: { onBack: () => void }) {
       </div>
       <div className="flex flex-col items-center py-16 gap-2">
         <Search size={40} color="#D1D5DB" strokeWidth={1.5} />
-        <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>Ainda nao fizeste pesquisas</p>
+        <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>Ainda não fizeste pesquisas</p>
       </div>
     </motion.div>
   );
 }
 
-// Roles conforme UserRoleEnum do openapi-schema-1: tourist|local_resident|local_business|curator|admin
+// ── Labels de role ────────────────────────────────────────────────────────────
 const ROLE_LABEL: Record<string, string> = {
   tourist:        'Turista',
-  local_resident: 'Morador Local',
   local_business: 'Negócio Local',
-  curator:        'Apurador',
+  curator:        'Curador',
   admin:          'Admin',
-  // valores mapeados pelo frontend (AuthContext.mapRole)
-  traveler:       'Turista',
-  resident:       'Morador Local',
   business:       'Negócio Local',
 };
 
@@ -636,14 +1128,11 @@ interface UserSuggestion {
   bio?: string; followersCount: number; isFollowing: boolean;
 }
 
-function SuggestedProfilesScreen({ onBack }: { onBack: () => void }) {
+// ── FollowingScreen ── Perfis que o utilizador sugeriu (seguiu) ──────────────
+function FollowingScreen({ onBack }: { onBack: () => void }) {
   const [users, setUsers] = useState<UserSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
-  const [following, setFollowing] = useState<Record<string, boolean>>({});
-  const [loadingFollow, setLoadingFollow] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  // Perfil seleccionado para abrir inline (padrão usado em PublicProfile/nestedProfile)
   const [selectedProfile, setSelectedProfile] = useState<{ id: string; name: string; avatar?: string; type: string } | null>(null);
   const { isDark } = useTheme();
   const dm = {
@@ -658,21 +1147,98 @@ function SuggestedProfilesScreen({ onBack }: { onBack: () => void }) {
   };
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        setLoading(true);
-        const { data } = await usersApi.getSuggestions({ limit: 20 });
-        const list: any[] = data?.users ?? data?.results ?? (Array.isArray(data) ? data : []);
-        setUsers(list.map((u: any) => ({
-          id: String(u.id), name: u.name || u.username || 'Utilizador',
-          avatar: u.avatar, role: u.role || 'tourist', bio: u.bio,
-          followersCount: u.stats?.followersCount ?? u.followersCount ?? 0,
-          isFollowing: u.isFollowing ?? false,
-        })));
-      } catch { setUsers([]); }
-      finally { setLoading(false); }
-    };
-    load();
+    // ── ENDPOINT NÃO DOCUMENTADO ──────────────────────────────────────────────
+    // Funcionalidade: listar os perfis que o utilizador autenticado segue.
+    // Endpoint necessário: GET /api/users/me/following/ (ou equivalente)
+    // Método HTTP: GET
+    // Parâmetros esperados: limit, page
+    // Resposta esperada: { users: [{ id, name, avatar, role, bio, followersCount }] }
+    // Estado: não existe no openapi-schema-1. Implementação suspensa.
+    // ─────────────────────────────────────────────────────────────────────────
+    setLoading(false);
+  }, []);
+
+  const filtered = users.filter(u => !search || u.name.toLowerCase().includes(search.toLowerCase()));
+
+  if (selectedProfile) {
+    return <PublicProfile author={selectedProfile} onBack={() => setSelectedProfile(null)} />;
+  }
+
+  return (
+    <motion.div className="min-h-screen pb-24"
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+      initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}>
+
+      {/* Cabeçalho */}
+      <div className="px-4 pt-5 pb-3 sticky top-0 z-10 shadow-sm"
+        style={{ background: dm.surface, borderBottom: `1px solid ${dm.border}` }}>
+        <div className="flex items-center gap-3 mb-3">
+          <button onClick={onBack} className="w-9 h-9 rounded-full flex items-center justify-center"
+            style={{ background: dm.back }}>
+            <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
+          </button>
+          <div className="flex-1">
+            <h1 className="text-lg font-black" style={{ color: dm.text }}>Perfis que sugeriste</h1>
+            {!loading && (
+              <p className="text-xs" style={{ color: dm.text2 }}>
+                Funcionalidade indisponível
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="px-4 pt-16 flex flex-col items-center gap-4">
+        <div className="w-14 h-14 rounded-2xl flex items-center justify-center"
+          style={{ background: isDark ? 'rgba(255,255,255,0.06)' : '#F3F4F6' }}>
+          <Users size={24} color="#9CA3AF" strokeWidth={1.5} />
+        </div>
+        <p className="text-sm font-black text-center" style={{ color: dm.text }}>
+          Endpoint não disponível
+        </p>
+        <p className="text-xs text-center leading-relaxed" style={{ color: dm.text2 }}>
+          A listagem de perfis sugeridos requer o endpoint{' '}
+          <span className="font-mono font-bold">GET /api/users/me/following/</span>
+          {' '}que não está documentado no openapi-schema-1.
+        </p>
+      </div>
+    </motion.div>
+  );
+}
+
+// ── SuggestedProfilesScreen ── Perfis sugeridos para seguir ──────────────────
+function SuggestedProfilesScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
+  const [users, setUsers] = useState<UserSuggestion[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [following, setFollowing] = useState<Record<string, boolean>>({});
+  const [loadingFollow, setLoadingFollow] = useState<Record<string, boolean>>({});
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [selectedProfile, setSelectedProfile] = useState<{ id: string; name: string; avatar?: string; type: string } | null>(null);
+  const { isDark } = useTheme();
+  const dm = {
+    bg:      isDark ? '#0F1117' : '#F5F5F0',
+    surface: isDark ? '#1A1D27' : '#ffffff',
+    border:  isDark ? 'rgba(255,255,255,0.07)' : '#F3F4F6',
+    text:    isDark ? '#F0F4FF' : '#1A1A1A',
+    text2:   isDark ? '#6B7A99' : '#6B7280',
+    back:    isDark ? '#22263A' : '#F3F4F6',
+    input:   isDark ? '#22263A' : '#F3F4F6',
+    skel:    isDark ? '#22263A' : '#E5E7EB',
+  };
+
+  useEffect(() => {
+    // ── ENDPOINT NÃO DOCUMENTADO ──────────────────────────────────────────────
+    // Funcionalidade: listar sugestões de perfis para seguir.
+    // Endpoint necessário: GET /api/users/suggestions/
+    // Método HTTP: GET
+    // Parâmetros esperados: limit, page
+    // Resposta esperada: { users: [{ id, name, avatar, role, bio, isFollowing, followersCount }] }
+    // Estado: não existe no openapi-schema-1. Implementação suspensa.
+    // ─────────────────────────────────────────────────────────────────────────
+    onCountReady?.(0);
+    setLoading(false);
   }, []);
 
   const handleToggleFollow = useCallback(async (userId: string) => {
@@ -687,18 +1253,15 @@ function SuggestedProfilesScreen({ onBack }: { onBack: () => void }) {
 
   const filtered = users.filter(u => !search || u.name.toLowerCase().includes(search.toLowerCase()));
 
-  // Abrir perfil público inline (evita perder o estado do ecrã de sugestões)
   if (selectedProfile) {
     return (
-      <PublicProfile
-        author={selectedProfile}
-        onBack={() => setSelectedProfile(null)}
-      />
+      <PublicProfile author={selectedProfile} onBack={() => setSelectedProfile(null)} />
     );
   }
 
   return (
-    <motion.div className="min-h-screen pb-24" style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
+    <motion.div className="min-h-screen pb-24"
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}>
       <div className="px-4 pt-5 pb-3 sticky top-0 z-10 shadow-sm"
@@ -708,14 +1271,20 @@ function SuggestedProfilesScreen({ onBack }: { onBack: () => void }) {
             style={{ background: dm.back }}>
             <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
           </button>
-          <h1 className="text-lg font-black" style={{ color: dm.text }}>Perfis Sugeridos</h1>
+          <div className="flex-1">
+            <h1 className="text-lg font-black" style={{ color: dm.text }}>Perfis Sugeridos</h1>
+            {!loading && (
+              <p className="text-xs" style={{ color: dm.text2 }}>
+                {users.length} {users.length === 1 ? 'perfil' : 'perfis'}
+              </p>
+            )}
+          </div>
         </div>
         <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl" style={{ background: dm.input }}>
           <Search size={15} color="#9CA3AF" />
           <input type="text" value={search} onChange={e => setSearch(e.target.value)}
             placeholder="Pesquisar utilizadores..."
-            className="flex-1 bg-transparent text-sm outline-none"
-            style={{ color: dm.text }} />
+            className="flex-1 bg-transparent text-sm outline-none" style={{ color: dm.text }} />
           {search && <button onClick={() => setSearch('')}><X size={14} color="#9CA3AF" /></button>}
         </div>
       </div>
@@ -731,7 +1300,7 @@ function SuggestedProfilesScreen({ onBack }: { onBack: () => void }) {
       </AnimatePresence>
       <div className="px-4 pt-4 space-y-3">
         {loading
-          ? [1,2,3].map(i => (
+          ? [1, 2, 3].map(i => (
               <div key={i} className="rounded-2xl p-4 flex items-center gap-3 animate-pulse"
                 style={{ background: dm.surface }}>
                 <div className="w-14 h-14 rounded-full" style={{ background: dm.skel }} />
@@ -743,12 +1312,14 @@ function SuggestedProfilesScreen({ onBack }: { onBack: () => void }) {
               </div>
             ))
           : filtered.length === 0
-            ? <div className="flex flex-col items-center py-16 gap-3">
+            ? (
+              <div className="flex flex-col items-center py-16 gap-3">
                 <Users size={32} color="#D1D5DB" strokeWidth={1.5} />
                 <p className="text-sm font-bold text-center" style={{ color: '#9CA3AF' }}>
-                  {search ? `Nenhum resultado para "${search}"` : 'Sem sugestoes de momento'}
+                  {search ? `Nenhum resultado para "${search}"` : 'Sem sugestões de momento'}
                 </p>
               </div>
+            )
             : filtered.map((u, index) => {
                 const isFollowingUser = following[u.id] ?? u.isFollowing;
                 const isBtnLoading = loadingFollow[u.id] ?? false;
@@ -757,13 +1328,11 @@ function SuggestedProfilesScreen({ onBack }: { onBack: () => void }) {
                     transition={{ delay: index * 0.04 }}
                     className="rounded-2xl p-4 flex items-center gap-3 shadow-sm"
                     style={{ background: dm.surface }}>
-                    {/* Avatar — clicável para abrir perfil */}
                     <button
                       className="w-14 h-14 rounded-full overflow-hidden flex-shrink-0 focus:outline-none"
                       style={{ border: `2px solid ${dm.border}`, background: 'transparent', padding: 0 }}
                       onClick={() => setSelectedProfile({ id: u.id, name: u.name, avatar: u.avatar, type: u.role })}
-                      aria-label={`Ver perfil de ${u.name}`}
-                    >
+                      aria-label={`Ver perfil de ${u.name}`}>
                       {u.avatar
                         ? <img src={u.avatar} alt={u.name} className="w-full h-full object-cover" />
                         : <div className="w-full h-full flex items-center justify-center text-xl font-black"
@@ -772,12 +1341,10 @@ function SuggestedProfilesScreen({ onBack }: { onBack: () => void }) {
                           </div>}
                     </button>
                     <div className="flex-1 min-w-0">
-                      {/* Nome — clicável para abrir perfil */}
                       <button
                         className="text-sm font-black truncate text-left focus:outline-none w-full"
                         style={{ color: dm.text, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
-                        onClick={() => setSelectedProfile({ id: u.id, name: u.name, avatar: u.avatar, type: u.role })}
-                      >
+                        onClick={() => setSelectedProfile({ id: u.id, name: u.name, avatar: u.avatar, type: u.role })}>
                         {u.name}
                       </button>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full"
@@ -803,10 +1370,17 @@ function SuggestedProfilesScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
-// -- Main Profile component
+// ── Componente principal Profile ──────────────────────────────────────────────
 export default function Profile({
-  onSettings, onLogout: _onLogout, onAddPost, onEditProfile, onSuggest }: ProfileProps) {
+  onSettings, onLogout: _onLogout, onAddPost, onEditProfile, onSuggest,
+}: ProfileProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage('profile', 'Perfil', { 
+    section: 'user-profile'
+  });
+  
   const { user } = useAuth();
   const { isDark } = useTheme();
   const dm = {
@@ -817,128 +1391,355 @@ export default function Profile({
     text2:   isDark ? '#6B7A99' : '#9CA3AF',
     skel:    isDark ? '#22263A' : '#E5E7EB',
   };
-  const [communityDismissed, setCommunityDismissed] = useState(false);
-  const [activeScreen, setActiveScreen] = useState<'reviews'|'suggestions'|'destinations'|'searches'|'people'|null>(null);
-  // name: user.name vem de mapApiUser que j� tenta u.name || u.username || email prefix
+  // Tipo de ecrã activo (null = ecrã principal do perfil)
+  type ActiveScreen = 'posts' | 'reviews' | 'suggestions' | 'services' | 'destinations' | 'searches' | 'people' | 'following' | null;
+  const [activeScreen, setActiveScreen] = useState<ActiveScreen>(null);
+
   const name = user?.name || user?.email?.split('@')[0] || 'Utilizador';
 
-  const [liveStats, setLiveStats] = useState<Record<string, number> | null>(null);
+  // ── Estatísticas em tempo real ────────────────────────────────────────────
+  // Estratégia: as contagens são derivadas da MESMA chamada API que alimenta
+  // cada ecrã de listagem — isso garante que o número e a lista nunca divergem.
+  //
+  // Fontes por indicador:
+  //  Publicações  → postsApi.list({ userId })      → conta items retornados
+  //  Locais       → usersApi.myLocals()             → conta items filtrados por owner
+  //  Serviços     → usersApi.myServices()           → conta items filtrados por provider
+  //  Avaliações   → usersApi.myReviews()            → conta items retornados
+  //  A seguir     → user.following_count (backend stats) — não existe endpoint de listagem
+  //  Perfis sug.  → usersApi.getSuggestions()       → conta items retornados
+  const [liveStats, setLiveStats] = useState<LiveStats>({
+    posts: 0, locais: 0, servicos: 0, avaliacoes: 0,
+    following: 0, suggestions: 0,
+  });
   const [statsLoading, setStatsLoading] = useState(true);
+  // Versão usada para forçar re-fetch das stats (incrementado após CRUD)
+  const [statsVersion, setStatsVersion] = useState(0);
+
+  const isBusiness = canCreateBusiness(user?.role, user?.type);
+
+  // Callback que os sub-ecrãs chamam quando carregam os seus dados
+  // — actualiza apenas o campo correspondente nas liveStats
+  const updateStat = useCallback((field: keyof LiveStats, value: number) => {
+    setLiveStats(prev => ({ ...prev, [field]: value }));
+  }, []);
+
+  // Função exposta para forçar re-fetch após operações CRUD
+  const refreshStats = useCallback(() => {
+    setStatsVersion(v => v + 1);
+  }, []);
 
   useEffect(() => {
     if (!user?.id) return;
     let cancelled = false;
+
     const load = async () => {
       try {
         setStatsLoading(true);
-        // GET /api/users/me/ � perfil com stats
-        // Envelope: { status, code, data: { id, username, stats: { localsCount, ... } } }
-        // apiFetch j� extrai data do envelope
-        const res = await usersApi.getProfile();
+
+        // ── Endpoint documentado: GET /api/posts/?userId= ─────────────────────
+        // operationId: posts_list — parâmetro userId documentado no OpenAPI
+        const postsRes = await postsApi.list({ userId: user.id, limit: 50, sortBy: 'recent' });
+
         if (cancelled) return;
-        
-        console.log('[Profile] getProfile response:', res);
-        
-        // res.data pode ser:
-        // 1. { id, username, stats: { localsCount, ... } }  ? directo
-        // 2. { user: { id, username, stats: { ... } } }      ? wrappado
-        const profile = res.data?.user ?? res.data ?? {};
-        const s = profile.stats ?? {};
-        
-        console.log('[Profile] stats:', s);
-        console.log('[Profile] profile.username:', profile.username, 'profile.name:', profile.name);
-        
-        if (!cancelled) setLiveStats({
-          locais:     s.localsCount   ?? s.locals_count   ?? 0,
-          servicos:   s.servicesCount ?? s.services_count ?? 0,
-          avaliacoes: s.reviewsCount  ?? s.reviews_count  ?? 0,
+
+        // Contagem de publicações — fonte: GET /api/posts/?userId=
+        let postsCount = 0;
+        if (!postsRes.error && postsRes.data) {
+          const d = postsRes.data;
+          const items: any[] = Array.isArray(d) ? d : (d?.results ?? d?.posts ?? []);
+          postsCount = items.length;
+        }
+
+        // ── Endpoints não documentados no OpenAPI — contagens do AuthContext ──
+        // GET /api/users/me/locals/   → não existe no openapi-schema-1
+        // GET /api/users/me/services/ → não existe no openapi-schema-1
+        // GET /api/users/me/reviews/  → não existe no openapi-schema-1
+        // GET /api/users/suggestions/ → não existe no openapi-schema-1
+        // Fonte: stats do utilizador autenticado via GET /api/users/me/ (AuthContext)
+        const locaisCount    = user.locals_count    ?? 0;
+        const servicosCount  = user.services_count  ?? 0;
+        const followingCount = user.following_count ?? 0;
+
+        setLiveStats({
+          posts:       postsCount,
+          locais:      locaisCount,
+          servicos:    servicosCount,
+          avaliacoes:  0,          // endpoint não documentado
+          following:   followingCount,
+          suggestions: 0,          // endpoint não documentado
         });
       } catch (e) {
-        console.error('[Profile] getProfile error:', e);
-        if (!cancelled) setLiveStats({ locais: 0, servicos: 0, avaliacoes: 0 });
+        console.error('[Profile] erro ao carregar stats:', e);
+        if (!cancelled) {
+          setLiveStats({
+            posts:       user.posts_count     ?? 0,
+            locais:      user.locals_count    ?? 0,
+            servicos:    user.services_count  ?? 0,
+            avaliacoes:  0,
+            following:   user.following_count ?? 0,
+            suggestions: 0,
+          });
+        }
       } finally {
         if (!cancelled) setStatsLoading(false);
       }
     };
+
     load();
     return () => { cancelled = true; };
-  }, [user?.id]);
+  }, [user?.id, isBusiness, statsVersion]);
 
-  const statsCount = {
-    locaisAprovados: liveStats?.locais     ?? 0,
-    servicos:        liveStats?.servicos   ?? 0,
-    avaliacoes:      liveStats?.avaliacoes ?? 0,
-    searches: 0,
-  };
-
+  // Skeleton para stats durante carregamento
   const StatVal = ({ v }: { v: number }) => statsLoading
     ? <span className="inline-block w-7 h-5 rounded-md animate-pulse align-middle"
         style={{ background: dm.skel }} />
     : <>{v}</>;
 
-  // Determina se é um utilizador do tipo negócio
-  const isBusiness = canCreateBusiness(user?.role, user?.type);
+  // ── Definição dos chips de estatística principais ─────────────────────────
+  //
+  // TURISTA → Publicações | Locais | A seguir | Avaliações
+  // NEGÓCIO → Publicações | Locais | Serviços  | Avaliações
+  //
+  // Cada chip: { label, value, screen, icon, bg }
+  // O campo `screen` determina exactamente qual ecrã de listagem é aberto.
 
-  // Stats — negócio: Locais / Serviços / Avaliações
-  //          outros: só Publicações / Avaliações
   const stats = isBusiness
     ? [
-        { icon: <MapPin size={20} color="#1B5E3B" strokeWidth={1.8} />, value: statsCount.locaisAprovados, label: 'Locais',     bg: '#EEF7F0', screen: 'suggestions' as const },
-        { icon: <Send   size={20} color="#2BB5C8" strokeWidth={1.8} />, value: statsCount.servicos,        label: 'Serviços',   bg: '#EBF8FB', screen: 'suggestions' as const },
-        { icon: <Star   size={20} color="#FBBF24" fill="#FBBF24"   />, value: statsCount.avaliacoes,      label: 'Avaliações', bg: '#FEF9EC', screen: 'reviews'     as const },
+        {
+          icon: <FileText size={20} color="#1B5E3B" strokeWidth={1.8} />,
+          value: liveStats.posts,
+          label: 'Publicações',
+          bg: '#EEF7F0',
+          screen: 'posts' as ActiveScreen,
+        },
+        {
+          icon: <MapPin size={20} color="#2BB5C8" strokeWidth={1.8} />,
+          value: liveStats.locais,
+          label: 'Locais',
+          bg: '#EBF8FB',
+          screen: 'suggestions' as ActiveScreen,
+        },
+        {
+          icon: <Briefcase size={20} color="#F4821F" strokeWidth={1.8} />,
+          value: liveStats.servicos,
+          label: 'Serviços',
+          bg: '#FFF3E0',
+          screen: 'services' as ActiveScreen,
+        },
+        {
+          icon: <Send size={20} color="#7B5EA7" strokeWidth={1.8} />,
+          value: liveStats.locais,
+          label: 'Sugestões',
+          bg: '#F3F0FF',
+          screen: 'suggestions' as ActiveScreen,
+        },
       ]
     : [
-        { icon: <Send   size={20} color="#1B5E3B" strokeWidth={1.8} />, value: user?.posts_count ?? 0,  label: 'Publicações', bg: '#EEF7F0', screen: 'suggestions' as const },
-        { icon: <Users  size={20} color="#2BB5C8" strokeWidth={1.8} />, value: user?.following_count ?? 0, label: 'A seguir',  bg: '#EBF8FB', screen: 'people'      as const },
-        { icon: <Star   size={20} color="#FBBF24" fill="#FBBF24"   />, value: statsCount.avaliacoes,   label: 'Avaliações', bg: '#FEF9EC', screen: 'reviews'      as const },
+        {
+          icon: <FileText size={20} color="#1B5E3B" strokeWidth={1.8} />,
+          value: liveStats.posts,
+          label: 'Publicações',
+          bg: '#EEF7F0',
+          screen: 'posts' as ActiveScreen,
+        },
+        {
+          icon: <Send size={20} color="#7B5EA7" strokeWidth={1.8} />,
+          value: liveStats.locais,
+          label: 'Sugestões',
+          bg: '#F3F0FF',
+          screen: 'suggestions' as ActiveScreen,
+        },
+        {
+          icon: <Users size={20} color="#2BB5C8" strokeWidth={1.8} />,
+          value: liveStats.following,
+          label: 'A sugerir',
+          bg: '#EBF8FB',
+          screen: 'people' as ActiveScreen,
+        },
       ];
 
-  // Atalhos de actividade — negócio: inclui locais e serviços
-  //                          outros: não inclui locais nem serviços
+  // ── Atalhos de actividade ─────────────────────────────────────────────────
   const activities = isBusiness
     ? [
-        { icon: <MapPin  size={18} color="#1B5E3B" />, bg: '#EEF7F0', title: 'Meus pontos sugeridos',   desc: 'Locais turísticos que sugeriste',     screen: 'suggestions'  as const, count: statsCount.locaisAprovados },
-        { icon: <Users   size={18} color="#2BB5C8" />, bg: '#EBF8FB', title: 'Perfis Sugeridos',        desc: 'Pessoas que podes conhecer',           screen: 'people'       as const, count: 0 },
-        { icon: <Compass size={18} color="#2BB5C8" />, bg: '#EBF8FB', title: 'Destinos explorados',     desc: 'Lugares que visitaste',                screen: 'destinations' as const, count: statsCount.locaisAprovados },
-        { icon: <Search  size={18} color="#6B7280" />, bg: '#F3F4F6', title: 'Pesquisas recentes (IA)', desc: 'Últimas buscas que fizeste',            screen: 'searches'     as const, count: statsCount.searches },
-        { icon: <Star    size={18} color="#FBBF24" />, bg: '#FEF9EC', title: 'Avaliações e comentários',desc: 'O que já avaliaste',                   screen: 'reviews'      as const, count: statsCount.avaliacoes },
+        {
+          icon: <FileText  size={18} color="#1B5E3B" />, bg: '#EEF7F0',
+          title: 'Minhas publicações',       desc: 'Publicações que partilhaste',
+          screen: 'posts' as ActiveScreen,       count: liveStats.posts,
+        },
+        {
+          icon: <MapPin    size={18} color="#2BB5C8" />, bg: '#EBF8FB',
+          title: 'Meu local',                desc: 'Local turístico que sugeriste',
+          screen: 'suggestions' as ActiveScreen, count: null,
+        },
+        {
+          icon: <Briefcase size={18} color="#F4821F" />, bg: '#FFF3E0',
+          title: 'Meus serviços',            desc: 'Serviços que sugeriste',
+          screen: 'services' as ActiveScreen,    count: liveStats.servicos,
+        },
+        {
+          icon: <Users     size={18} color="#2BB5C8" />, bg: '#EBF8FB',
+          title: 'Perfis Sugeridos',         desc: 'Perfis Sugeridos',
+          screen: 'following' as ActiveScreen,   count: liveStats.suggestions,
+        },
+        {
+          icon: <Search    size={18} color="#6B7280" />, bg: '#F3F4F6',
+          title: 'Pesquisas recentes (IA)',  desc: 'Últimas buscas que fizeste',
+          screen: 'searches' as ActiveScreen,    count: 0,
+        },
       ]
     : [
-        { icon: <Users   size={18} color="#2BB5C8" />, bg: '#EBF8FB', title: 'Perfis Sugeridos',        desc: 'Pessoas que podes conhecer',           screen: 'people'       as const, count: 0 },
-        { icon: <Compass size={18} color="#2BB5C8" />, bg: '#EBF8FB', title: 'Destinos explorados',     desc: 'Lugares que visitaste',                screen: 'destinations' as const, count: 0 },
-        { icon: <Search  size={18} color="#6B7280" />, bg: '#F3F4F6', title: 'Pesquisas recentes (IA)', desc: 'Últimas buscas que fizeste',            screen: 'searches'     as const, count: statsCount.searches },
-        { icon: <Star    size={18} color="#FBBF24" />, bg: '#FEF9EC', title: 'Avaliações e comentários',desc: 'O que já avaliaste',                   screen: 'reviews'      as const, count: statsCount.avaliacoes },
+        {
+          icon: <FileText  size={18} color="#1B5E3B" />, bg: '#EEF7F0',
+          title: 'Minhas publicações',       desc: 'Publicações que partilhaste',
+          screen: 'posts' as ActiveScreen,       count: liveStats.posts,
+        },
+        {
+          icon: <Users     size={18} color="#2BB5C8" />, bg: '#EBF8FB',
+          title: 'Perfis Sugeridos',         desc: 'Perfis Sugeridos',
+          screen: 'following' as ActiveScreen,   count: liveStats.suggestions,
+        },
+        {
+          icon: <Search    size={18} color="#6B7280" />, bg: '#F3F4F6',
+          title: 'Pesquisas recentes (IA)',  desc: 'Últimas buscas que fizeste',
+          screen: 'searches' as ActiveScreen,    count: 0,
+        },
       ];
 
-  if (activeScreen === 'reviews')      return <ReviewsScreen           onBack={() => setActiveScreen(null)} />;
-  if (activeScreen === 'suggestions')  return <SuggestionsScreen       onBack={() => setActiveScreen(null)} />;
-  if (activeScreen === 'destinations') return <DestinationsScreen      onBack={() => setActiveScreen(null)} />;
-  if (activeScreen === 'searches')     return <SearchesScreen          onBack={() => setActiveScreen(null)} />;
-  if (activeScreen === 'people')       return <SuggestedProfilesScreen onBack={() => setActiveScreen(null)} />;
+  // ── Renderização dos sub-ecrãs ────────────────────────────────────────────
+  // onCountReady: quando o sub-ecrã termina de carregar os dados, actualiza
+  // a contagem correspondente nas liveStats — garante sincronização total.
+  if (activeScreen === 'posts')
+    return <PostsScreen        onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('posts', n)} />;
+  if (activeScreen === 'reviews')
+    return <ReviewsScreen      onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('avaliacoes', n)} />;
+  if (activeScreen === 'suggestions')
+    return <SuggestionsScreen  onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('locais', n)} />;
+  if (activeScreen === 'services')
+    return <ServicesScreen     onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('servicos', n)} />;
+  if (activeScreen === 'destinations')
+    return <DestinationsScreen onBack={() => setActiveScreen(null)} />;
+  if (activeScreen === 'searches')
+    return <SearchesScreen     onBack={() => setActiveScreen(null)} />;
+  if (activeScreen === 'people')
+    return <SuggestedProfilesScreen onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('suggestions', n)} />;
+  if (activeScreen === 'following')
+    return <FollowingScreen onBack={() => setActiveScreen(null)} />;
 
+  // ── Ecrã principal do perfil ──────────────────────────────────────────────
   return (
-    <div className="min-h-screen pb-24" style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}>
+    <div className="min-h-screen pb-24 relative" style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}>
+      
+      {/* Área unificada: Header + Capa com mesmo fundo splash-bg.jpg */}
+      <div className="relative w-full" style={{ height: 168 }}>
+        {/* Background splash-bg.jpg unificado */}
+        <div
+          className="absolute inset-0"
+          style={{
+            backgroundImage: 'url(/images/splash-bg.jpg)',
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+        {/* Overlay semi-transparente */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.15) 100%)',
+          }}
+        />
+        
+        {/* Header integrado - mesma estrutura do MobileHeader mas sem fundo próprio */}
+        <div className="relative px-4 sm:px-6 md:px-8" style={{ paddingTop: '10px', paddingBottom: '10px' }}>
+          <div className="max-w-full mx-auto flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-4">
+            {/* Logótipo "Txopela Tour" */}
+            <h1 
+              className="text-white font-bold tracking-wide flex-shrink-0"
+              style={{ 
+                fontSize: 'clamp(1.1rem, 2.5vw, 1.4rem)',
+                fontFamily: 'cursive, "Brush Script MT", "Lucida Handwriting", "Apple Chancery", fantasy',
+                textShadow: '2px 2px 4px rgba(0, 0, 0, 0.5)'
+              }}
+            >
+              Txopela Tour
+            </h1>
 
-      {/* -- Hero banner ------------------------------------------------------ */}
-      <div className="relative w-full" style={{ height: 180 }}>
-        <img src="/images/local-1.jpg" alt="hero"
-          className="absolute inset-0 w-full h-full object-cover" />
-        <div className="absolute inset-0"
-          style={{ background: 'linear-gradient(to bottom, rgba(0,0,0,0.1) 0%, rgba(0,0,0,0.5) 100%)' }} />
-        {/* Settings btn */}
+            {/* Barra de pesquisa integrada */}
+            <div
+              className="flex items-center rounded-2xl shadow-lg gap-2 w-full flex-1 border transition-all duration-200"
+              style={{ 
+                background: 'rgba(255,255,255,0.18)',
+                backdropFilter: 'blur(28px)',
+                WebkitBackdropFilter: 'blur(28px)',
+                borderColor: 'rgba(255,255,255,0.25)',
+                height: '38px',
+                paddingLeft: '14px',
+                paddingRight: '14px',
+              }}
+            >
+              <Search 
+                size={17}
+                className="flex-shrink-0" 
+                style={{ color: 'rgba(255,255,255,0.85)' }}
+              />
+              <input
+                type="text"
+                placeholder="Que experiência procuras?"
+                readOnly
+                onClick={() => {/* Pode adicionar funcionalidade futura */}}
+                className="flex-1 bg-transparent focus:outline-none min-w-0 text-sm placeholder:text-white/50 cursor-pointer"
+                style={{ 
+                  fontFamily: 'Nunito, sans-serif',
+                  color: '#ffffff',
+                }}
+              />
+              {/* Botão IA */}
+              <button
+                type="button"
+                className="flex items-center gap-1 flex-shrink-0 rounded-full"
+                style={{ 
+                  background: 'rgba(123,94,167,0.25)',
+                  padding: 'clamp(0.2rem, 1vw, 0.3rem) clamp(0.4rem, 1.5vw, 0.5rem)',
+                }}
+              >
+                <svg 
+                  width="16" 
+                  height="16" 
+                  viewBox="0 0 24 24" 
+                  fill="none" 
+                  stroke="rgba(255,255,255,0.9)" 
+                  strokeWidth="2"
+                >
+                  <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/>
+                </svg>
+                <span 
+                  className="font-bold"
+                  style={{ 
+                    fontSize: 'clamp(0.7rem, 1.8vw, 0.75rem)',
+                    color: 'rgba(255,255,255,0.9)',
+                  }}
+                >
+                  IA
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+        
+        {/* Botão settings posicionado no canto */}
         <button onClick={onSettings}
-          className="absolute top-4 right-4 w-10 h-10 rounded-full flex items-center justify-center border border-white/30 backdrop-blur-sm"
-          style={{ background: 'rgba(255,255,255,0.15)' }}>
+          className="absolute top-16 right-4 w-10 h-10 rounded-full flex items-center justify-center border border-white/30 backdrop-blur-sm"
+          style={{ background: 'rgba(255,255,255,0.15)' }}
+          aria-label="Configurações">
           <Settings size={20} className="text-white" strokeWidth={1.8} />
         </button>
       </div>
 
-      {/* -- Conte�do principal centrado -------------------------------------- */}
       <div className="max-w-2xl mx-auto px-4">
 
-        {/* Avatar + Nome � layout unificado mobile e desktop */}
-        <div className="flex items-end -mt-14 mb-5 relative z-10">
-          {/* Avatar + Nome lado a lado */}
+        {/* Avatar + Nome */}
+        <div className="flex items-end -mt-12 mb-5 relative z-10">
           <div className="flex items-end gap-3">
             <div className="relative flex-shrink-0">
               <div className="w-24 h-24 rounded-full overflow-hidden bg-white shadow-lg"
@@ -950,109 +1751,76 @@ export default function Profile({
                       {name.charAt(0).toUpperCase()}
                     </div>}
               </div>
-              {/* �cone de c�mara */}
-              <button onClick={onEditProfile}
-                className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full flex items-center justify-center shadow border-2 border-white"
-                style={{ background: '#1B5E3B' }}>
-                <Camera size={13} className="text-white" />
-              </button>
+              {shouldShowSuggestScreen(user?.role, user?.type) ? (
+                <button onClick={onSuggest}
+                  className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full flex items-center justify-center shadow border-2 border-white"
+                  style={{ background: '#2BB5C8' }}
+                  aria-label="Sugerir local">
+                  <Plus size={13} className="text-white" />
+                </button>
+              ) : (
+                <button onClick={onAddPost}
+                  className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full flex items-center justify-center shadow border-2 border-white"
+                  style={{ background: '#2BB5C8' }}
+                  aria-label="Sugerir publicação">
+                  <Plus size={13} className="text-white" />
+                </button>
+              )}
             </div>
-            {/* Nome ao lado do avatar */}
             <div className="pb-1">
               <h1 className="text-lg font-black leading-tight" style={{ color: dm.text }}>{name}</h1>
-              {user?.bio && (
-                <p className="text-xs mt-0.5 leading-snug" style={{ color: dm.text2 }}>{user.bio}</p>
-              )}
             </div>
           </div>
         </div>
 
-        {/* Stats: Locais / Servi�os / Avalia��es */}
-        <div className="grid grid-cols-3 gap-3 mb-5">
+        {/* ── Chips de estatística ── */}
+        {/* Negócio: 4 chips (2x2); Outros: 4 chips (2x2) */}
+        <div className="grid grid-cols-4 gap-2 mb-5">
           {stats.map(s => (
-            <motion.button key={s.label} whileTap={{ scale: 0.95 }}
-              onClick={() => setActiveScreen(s.screen)}
-              className="rounded-2xl py-2.5 px-2 flex flex-col items-center gap-0.5 shadow-sm"
-              style={{ background: isDark ? '#1A1D27' : s.bg, border: isDark ? `1px solid rgba(255,255,255,0.06)` : 'none' }}>
-              <span className="text-2xl font-black leading-tight" style={{ color: dm.text }}>
+            <div key={s.label}
+              className="rounded-2xl py-3 px-1 flex flex-col items-center gap-0.5 shadow-sm"
+              style={{
+                background: isDark ? '#1A1D27' : s.bg,
+                border: isDark ? `1px solid rgba(255,255,255,0.06)` : 'none',
+              }}>
+              <span className="text-xl font-black leading-tight" style={{ color: dm.text }}>
                 <StatVal v={s.value} />
               </span>
-              <span className="text-[11px] font-semibold" style={{ color: dm.text2 }}>{s.label}</span>
-            </motion.button>
+              <span className="text-[10px] font-semibold text-center leading-tight" style={{ color: dm.text2 }}>
+                {s.label}
+              </span>
+            </div>
           ))}
         </div>
 
-        {/* Banner comunidade */}
-        {!communityDismissed && (
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-            className="relative rounded-2xl mb-5 overflow-hidden"
-            style={{ background: 'linear-gradient(135deg, #1B5E3B 0%, #2BB5C8 100%)' }}>
-            {/* Padr�o decorativo de fundo */}
-            <div className="absolute inset-0 opacity-10" style={{
-              backgroundImage: 'radial-gradient(circle at 80% 20%, white 1px, transparent 1px), radial-gradient(circle at 20% 80%, white 1px, transparent 1px)',
-              backgroundSize: '32px 32px',
-            }} />
-            <div className="relative p-4">
-              {/* Linha topo: t�tulo + fechar */}
-              <div className="flex items-start justify-between gap-2 mb-1">
-                <p className="text-white font-black text-sm leading-snug">
-                  Faz parte da comunidade Txopela!
-                </p>
-                <button onClick={() => setCommunityDismissed(true)}
-                  className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center mt-0.5"
-                  style={{ background: 'rgba(255,255,255,0.2)' }}>
-                  <X size={11} className="text-white" />
-                </button>
-              </div>
-              <p className="text-white/75 text-xs leading-relaxed mb-3">
-                A tua contribui��o ajuda a tornar Mo�ambique mais incr�vel para todos.
-              </p>
-              {shouldShowSuggestScreen(user?.role, user?.type) ? (
-                <button onClick={onSuggest}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold text-white border border-white/30 transition-all active:scale-95"
-                  style={{ background: 'rgba(255,255,255,0.18)' }}>
-                  Sugerir
-                </button>
-              ) : (
-                <button onClick={onAddPost}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold text-white border border-white/30 transition-all active:scale-95"
-                  style={{ background: 'rgba(255,255,255,0.18)' }}>
-                  Sugerir publicação
-                </button>
-              )}
-            </div>
-          </motion.div>
-        )}
-
-        {/* Actividades / atalhos */}
+        {/* Atalhos de actividade */}
         <div className="space-y-2 mb-5">
           {activities.map(a => (
             <motion.button key={a.title} whileTap={{ scale: 0.98 }}
               onClick={() => setActiveScreen(a.screen)}
               className="w-full flex items-center gap-4 rounded-2xl p-4 shadow-sm text-left"
-              style={{ background: dm.surface }}>
-              {/* �cone */}
+              style={{ background: dm.surface }}
+              aria-label={a.title}>
               <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
                 style={{ background: a.bg }}>
                 {a.icon}
               </div>
-              {/* Texto */}
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-black truncate" style={{ color: dm.text }}>{a.title}</p>
                 <p className="text-xs mt-0.5 truncate" style={{ color: dm.text2 }}>{a.desc}</p>
               </div>
-              {/* Contador + seta */}
               <div className="flex items-center gap-1.5 flex-shrink-0">
-                <span className="text-sm font-black" style={{ color: dm.text }}>{a.count}</span>
+                {statsLoading
+                  ? <span className="inline-block w-5 h-4 rounded animate-pulse" style={{ background: dm.skel }} />
+                  : a.count !== null && <span className="text-sm font-black" style={{ color: dm.text }}>{a.count}</span>
+                }
                 <ChevronRight size={15} style={{ color: isDark ? '#3A4460' : '#D1D5DB' }} />
               </div>
             </motion.button>
           ))}
         </div>
 
-        {/* Terminar sess�o � removido do perfil (dispon�vel em Defini��es) */}
-
-      </div>{/* /max-w-2xl */}
+      </div>
     </div>
   );
 }

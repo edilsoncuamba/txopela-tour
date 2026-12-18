@@ -726,16 +726,30 @@ body { transition: background-color 0.25s ease, color 0.25s ease; }
     height: 220px !important;
   }
 
-  /* Descobertas: scroll horizontal vira grid no desktop */
+  /* ══════════════════════════════════════════════════════════════════════════
+     DESCOBERTAS — SCROLL HORIZONTAL (SEMPRE)
+     ══════════════════════════════════════════════════════════════════════════
+     Desktop: Flexbox com scroll horizontal
+     - Navbar aberta: 4 itens visíveis
+     - Navbar fechada: 5 itens visíveis
+     Nunca quebra linha, sempre scroll horizontal
+     Scrollbar OCULTA mas funcionalidade mantida
+     ══════════════════════════════════════════════════════════════════════════ */
   .discoveries-scroll {
-    display: grid !important;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)) !important;
-    overflow-x: visible !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important; /* Firefox: oculta scrollbar */
+    -ms-overflow-style: none !important; /* IE/Edge: oculta scrollbar */
     padding-bottom: 0 !important;
   }
+  /* Webkit (Chrome, Safari, Edge): oculta scrollbar */
+  .discoveries-scroll::-webkit-scrollbar {
+    display: none !important;
+  }
   .discoveries-scroll > * {
-    flex-shrink: unset !important;
-    width: auto !important;
+    flex-shrink: 0 !important;
+    min-width: 0 !important;
   }
 
   /* ProvÃ­ncias: scroll horizontal vira grid no desktop */
@@ -750,15 +764,30 @@ body { transition: background-color 0.25s ease, color 0.25s ease; }
     height: 90px !important;
   }
 
-  /* ServiÃ§os: scroll horizontal vira grid no desktop */
+  /* ══════════════════════════════════════════════════════════════════════════
+     SERVIÇOS — SCROLL HORIZONTAL (SEMPRE)
+     ══════════════════════════════════════════════════════════════════════════
+     Desktop: Flexbox com scroll horizontal
+     - Navbar aberta: 5 itens visíveis
+     - Navbar fechada: 6 itens visíveis
+     Nunca quebra linha, sempre scroll horizontal
+     Scrollbar OCULTA mas funcionalidade mantida
+     ══════════════════════════════════════════════════════════════════════════ */
   .services-scroll {
-    display: grid !important;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)) !important;
-    overflow-x: visible !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important; /* Firefox: oculta scrollbar */
+    -ms-overflow-style: none !important; /* IE/Edge: oculta scrollbar */
+    padding-bottom: 0 !important;
+  }
+  /* Webkit (Chrome, Safari, Edge): oculta scrollbar */
+  .services-scroll::-webkit-scrollbar {
+    display: none !important;
   }
   .services-scroll > * {
-    flex-shrink: unset !important;
-    width: auto !important;
+    flex-shrink: 0 !important;
+    min-width: 0 !important;
   }
 
   /* Categorias: wrap no desktop */
@@ -781,28 +810,604 @@ body { transition: background-color 0.25s ease, color 0.25s ease; }
 
 /* Tablet */
 @media (min-width: 768px) and (max-width: 1023px) {
-  .discoveries-scroll {
-    grid-template-columns: repeat(3, 1fr) !important;
-  }
+  /* Províncias com grid adaptado */
   .provincias-scroll {
     grid-template-columns: repeat(5, 1fr) !important;
   }
+  
+  /* Descobertas e Serviços mantêm comportamento horizontal flex */
+  /* Sem alterações — herdam do breakpoint acima */
 }
 
 /* Large desktop */
 @media (min-width: 1280px) {
-  .discoveries-scroll {
-    grid-template-columns: repeat(4, 1fr) !important;
-  }
+  /* Províncias com mais colunas em ecrãs grandes */
   .provincias-scroll {
     grid-template-columns: repeat(6, 1fr) !important;
   }
-  .services-scroll {
-    grid-template-columns: repeat(5, 1fr) !important;
-  }
+  
+  /* Descobertas e Serviços mantêm comportamento horizontal flex */
+  /* Sem alterações — herdam do breakpoint acima */
 }
 
 
+
+/* ══════════════════════════════════════════════════════════════════════════
+   RESPONSIVIDADE MOBILE — OPTIMIZAÇÕES GLOBAIS
+   ══════════════════════════════════════════════════════════════════════════
+   
+   IMPORTANTE: Todas as regras nesta secção aplicam-se APENAS a mobile (<768px).
+   O desktop (≥768px) permanece completamente inalterado.
+   
+   Breakpoints:
+   - Mobile: 320px - 767px (foco principal)
+   - Tablet: 768px - 1023px (mantido existente)
+   - Desktop: ≥1024px (inalterado)
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── MOBILE: Prevenção de scroll horizontal ────────────────────────────── */
+@media (max-width: 767px) {
+  html, body {
+    overflow-x: hidden !important;
+    max-width: 100vw !important;
+    position: relative;
+  }
+  
+  /* Garante que todos os containers principais respeitam a largura da viewport */
+  #root,
+  .min-h-screen,
+  main,
+  [role="main"] {
+    max-width: 100vw !important;
+    overflow-x: hidden !important;
+  }
+  
+  /* Imagens nunca ultrapassam o container */
+  img {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  
+  /* Vídeos e iframes responsivos */
+  video,
+  iframe {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+}
+
+/* ── MOBILE: Inputs e formulários optimizados para toque ─────────────── */
+@media (max-width: 767px) {
+  /* Inputs, textareas e selects com dimensão táctil mínima */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    min-height: 44px !important;
+    font-size: 16px !important; /* Previne zoom no iOS */
+    padding: 10px 14px !important;
+  }
+  
+  /* Textareas com altura mínima confortável */
+  textarea {
+    min-height: 100px !important;
+    resize: vertical;
+  }
+  
+  /* Botões com área táctil adequada */
+  button:not(.btn-icon):not([class*="w-"]):not([class*="h-"]) {
+    min-height: 44px !important;
+    padding: 10px 18px !important;
+  }
+  
+  /* Botões de ícone mantêm dimensão mínima */
+  button[class*="w-8"],
+  button[class*="w-9"],
+  button[class*="w-10"],
+  .btn-icon {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+  
+  /* Labels com espaçamento adequado */
+  label {
+    margin-bottom: 6px !important;
+    font-size: 14px !important;
+  }
+  
+  /* Form groups com espaçamento vertical */
+  .space-y-3 > * + *,
+  .space-y-4 > * + * {
+    margin-top: 16px !important;
+  }
+}
+
+/* ── MOBILE: Modais e overlays ─────────────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Modais ocupam toda a largura com margem mínima */
+  [role="dialog"],
+  .modal,
+  [class*="fixed"][class*="inset"] > div[class*="rounded"] {
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100vh - 48px) !important;
+    margin: 24px 12px !important;
+  }
+  
+  /* Modais full-screen em mobile pequeno */
+  @media (max-width: 375px) {
+    [role="dialog"],
+    .modal {
+      max-width: 100vw !important;
+      max-height: 100vh !important;
+      margin: 0 !important;
+      border-radius: 0 !important;
+    }
+  }
+  
+  /* Conteúdo de modal com scroll interno */
+  [role="dialog"] > div,
+  .modal-content {
+    max-height: calc(100vh - 120px) !important;
+    overflow-y: auto !important;
+  }
+}
+
+/* ── MOBILE: Cards e grelhas responsivas ───────────────────────────────── */
+@media (max-width: 767px) {
+  /* Cards com largura máxima adequada */
+  .card-premium,
+  .rounded-2xl,
+  .rounded-3xl {
+    max-width: 100% !important;
+  }
+  
+  /* Grelhas de 2 colunas em mobile */
+  .grid-cols-3,
+  .grid-cols-4,
+  .grid-cols-5,
+  .grid-cols-6 {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 12px !important;
+  }
+  
+  /* Exceção: grelha de províncias mantém 2 colunas */
+  .grid.grid-cols-2 {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+  
+  /* Scroll horizontal para listas de cards */
+  .flex.gap-3.overflow-x-auto {
+    -webkit-overflow-scrolling: touch !important;
+    scroll-snap-type: x mandatory !important;
+    scroll-padding: 16px !important;
+  }
+  
+  .flex.gap-3.overflow-x-auto > * {
+    scroll-snap-align: start !important;
+  }
+}
+
+/* ── MOBILE: Tipografia responsiva ─────────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Títulos principais reduzidos */
+  h1 {
+    font-size: 1.75rem !important; /* 28px */
+    line-height: 1.2 !important;
+  }
+  
+  h2 {
+    font-size: 1.5rem !important; /* 24px */
+    line-height: 1.3 !important;
+  }
+  
+  h3 {
+    font-size: 1.25rem !important; /* 20px */
+    line-height: 1.4 !important;
+  }
+  
+  h4 {
+    font-size: 1.125rem !important; /* 18px */
+    line-height: 1.4 !important;
+  }
+  
+  /* Texto base legível */
+  p,
+  span:not([class*="text-"]) {
+    font-size: 15px !important;
+    line-height: 1.6 !important;
+  }
+  
+  /* Textos pequenos mantêm legibilidade */
+  .text-xs {
+    font-size: 12px !important;
+  }
+  
+  .text-sm {
+    font-size: 14px !important;
+  }
+}
+
+/* ── MOBILE: Espaçamentos e padding ────────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Padding lateral consistente */
+  .px-4 {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+  
+  .px-5 {
+    padding-left: 20px !important;
+    padding-right: 20px !important;
+  }
+  
+  .px-6 {
+    padding-left: 20px !important;
+    padding-right: 20px !important;
+  }
+  
+  /* Reduzir padding excessivo em mobile */
+  .p-8,
+  .py-8,
+  .pt-8,
+  .pb-8 {
+    padding: 20px !important;
+  }
+  
+  .p-10,
+  .py-10,
+  .pt-10,
+  .pb-10 {
+    padding: 24px !important;
+  }
+  
+  /* Espaçamento entre secções */
+  .space-y-6 > * + * {
+    margin-top: 20px !important;
+  }
+  
+  .space-y-8 > * + * {
+    margin-top: 24px !important;
+  }
+  
+  /* Gaps entre elementos flex */
+  .gap-4 {
+    gap: 12px !important;
+  }
+  
+  .gap-6 {
+    gap: 16px !important;
+  }
+  
+  .gap-8 {
+    gap: 20px !important;
+  }
+}
+
+/* ── MOBILE: Tabelas responsivas ───────────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Tabelas com scroll horizontal */
+  table {
+    display: block !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    white-space: nowrap !important;
+  }
+  
+  thead,
+  tbody,
+  tr {
+    display: table !important;
+    width: 100% !important;
+  }
+  
+  th,
+  td {
+    padding: 10px 12px !important;
+    font-size: 14px !important;
+  }
+  
+  /* Alternativa: tabelas em formato de cards */
+  .table-responsive {
+    display: block !important;
+  }
+  
+  .table-responsive thead {
+    display: none !important;
+  }
+  
+  .table-responsive tbody,
+  .table-responsive tr {
+    display: block !important;
+    margin-bottom: 16px !important;
+    border: 1px solid #e5e7eb !important;
+    border-radius: 12px !important;
+    padding: 12px !important;
+  }
+  
+  .table-responsive td {
+    display: flex !important;
+    justify-content: space-between !important;
+    padding: 8px 0 !important;
+    border-bottom: 1px solid #f3f4f6 !important;
+  }
+  
+  .table-responsive td:last-child {
+    border-bottom: none !important;
+  }
+  
+  .table-responsive td::before {
+    content: attr(data-label) !important;
+    font-weight: 600 !important;
+    color: #6b7280 !important;
+  }
+}
+
+/* ── MOBILE: Imagens e galerias ────────────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Imagens em carrosséis responsivos */
+  .carousel-item,
+  .swiper-slide,
+  [class*="carousel"] img {
+    width: 100% !important;
+    height: auto !important;
+    object-fit: cover !important;
+    aspect-ratio: 4 / 3 !important;
+  }
+  
+  /* Hero images com altura proporcional */
+  .hero-image,
+  [class*="hero"] img {
+    height: clamp(180px, 40vh, 300px) !important;
+    object-fit: cover !important;
+  }
+  
+  /* Galerias em grid 2 colunas */
+  .gallery-grid,
+  [class*="gallery"] {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+  }
+  
+  /* Thumbnails com aspect ratio fixo */
+  .thumbnail,
+  [class*="thumbnail"] img {
+    aspect-ratio: 1 / 1 !important;
+    object-fit: cover !important;
+    border-radius: 8px !important;
+  }
+}
+
+/* ── MOBILE: Navegação e Header ────────────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Header com altura compacta */
+  header,
+  [role="banner"] {
+    min-height: 56px !important;
+    padding: 8px 12px !important;
+  }
+  
+  /* Botões de navegação adequados ao toque */
+  header button,
+  nav button {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    padding: 10px !important;
+  }
+  
+  /* Bottom nav com safe area */
+  nav[class*="bottom"],
+  nav[class*="fixed bottom"] {
+    padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+  }
+  
+  /* Menu mobile overlay */
+  .mobile-menu,
+  [class*="mobile-menu"] {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    z-index: 9999 !important;
+    background: rgba(0, 0, 0, 0.5) !important;
+    backdrop-filter: blur(4px) !important;
+  }
+}
+
+/* ── MOBILE: Performance e animações ───────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Reduzir animações complexas em mobile */
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+  
+  /* Optimização de rendering */
+  .card-hover,
+  [class*="hover"] {
+    will-change: auto !important;
+  }
+  
+  /* Touch feedback */
+  button,
+  a,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent !important;
+    touch-action: manipulation !important;
+  }
+  
+  button:active,
+  a:active,
+  [role="button"]:active {
+    opacity: 0.7 !important;
+    transform: scale(0.98) !important;
+  }
+}
+
+/* ── MOBILE: Componentes específicos ───────────────────────────────────── */
+@media (max-width: 767px) {
+  /* PostCard em layout vertical */
+  .post-card,
+  [class*="post-card"] {
+    flex-direction: column !important;
+  }
+  
+  .post-card img {
+    width: 100% !important;
+    height: 200px !important;
+    object-fit: cover !important;
+  }
+  
+  /* Comentários com avatar menor */
+  .comment-avatar,
+  [class*="comment"] img[class*="avatar"] {
+    width: 32px !important;
+    height: 32px !important;
+  }
+  
+  /* Review cards compactos */
+  .review-card,
+  [class*="review"] {
+    padding: 12px !important;
+  }
+  
+  /* Search bar responsivo */
+  .search-bar,
+  input[type="search"] {
+    width: 100% !important;
+    font-size: 16px !important; /* Previne zoom iOS */
+  }
+  
+  /* Filtros em scroll horizontal */
+  .filters,
+  [class*="filter"] {
+    display: flex !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    gap: 8px !important;
+    padding: 8px 16px !important;
+  }
+  
+  .filter-chip,
+  [class*="filter"] button {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+    padding: 8px 16px !important;
+  }
+}
+
+/* ── MOBILE: Páginas específicas ───────────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Home: Hero compacto */
+  .home-hero {
+    height: clamp(68px, 14vw, 96px) !important;
+  }
+  
+  /* Profile: Header com informações empilhadas */
+  .profile-header {
+    flex-direction: column !important;
+    text-align: center !important;
+  }
+  
+  .profile-avatar {
+    margin: 0 auto 16px !important;
+  }
+  
+  /* Settings: Formulários full-width */
+  .settings-form input,
+  .settings-form select,
+  .settings-form textarea {
+    width: 100% !important;
+  }
+  
+  /* Dashboard: Cards empilhados */
+  .dashboard-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+  
+  /* Map: Controles posicionados adequadamente */
+  .map-controls {
+    bottom: calc(64px + env(safe-area-inset-bottom)) !important;
+  }
+  
+  /* Chat: Input fixo no bottom */
+  .chat-input-wrapper {
+    position: fixed !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) !important;
+  }
+  
+  /* Booking: Formulário simplificado */
+  .booking-form {
+    padding: 16px !important;
+  }
+  
+  .booking-form .grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ── MOBILE: Utilitários responsivos ───────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Hide em mobile */
+  .hidden-mobile,
+  [class*="md:block"]:not([class*="max-md:"]),
+  [class*="lg:block"]:not([class*="max-lg:"]) {
+    display: none !important;
+  }
+  
+  /* Show apenas em mobile */
+  .show-mobile-only {
+    display: block !important;
+  }
+  
+  /* Full width em mobile */
+  .mobile-full-width {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  
+  /* Centralizar em mobile */
+  .mobile-center {
+    margin-left: auto !important;
+    margin-right: auto !important;
+    text-align: center !important;
+  }
+  
+  /* Stack em mobile */
+  .mobile-stack {
+    flex-direction: column !important;
+  }
+  
+  .mobile-stack > * {
+    width: 100% !important;
+  }
+}
+
+/* ── MOBILE: Dark mode adjustments ─────────────────────────────────────── */
+@media (max-width: 767px) {
+  [data-theme="dark"] {
+    /* Aumentar contraste em mobile dark mode */
+    --dm-text: #F8FAFC;
+  }
+  
+  [data-theme="dark"] input,
+  [data-theme="dark"] textarea,
+  [data-theme="dark"] select {
+    border-width: 1px !important;
+    border-color: rgba(255,255,255,0.15) !important;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   FIM DA SECÇÃO DE RESPONSIVIDADE MOBILE
+   ══════════════════════════════════════════════════════════════════════════ */
 
 /* ── AI MESSAGE PROSE ────────────────────────────────────────────────────────
    Estilos aplicados às respostas da IA no Chatbot.
@@ -988,3 +1593,106 @@ body { transition: background-color 0.25s ease, color 0.25s ease; }
   background: rgba(56, 189, 248, 0.04);
 }
 [data-theme="dark"] .ai-prose a { color: #38BDF8; }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   SCROLLBARS — DESCOBERTAS E SERVIÇOS OCULTAS
+   ══════════════════════════════════════════════════════════════════════════
+   Scrollbar completamente oculta em todos os temas
+   Funcionalidade de scroll mantida (mouse wheel, touch, trackpad)
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   NOTA: Header spacing removido - Header agora integrado nos perfis
+   ═══════════════════════════════════════════════════════════════════════════
+   O MobileHeader está integrado nas capas de perfil (Profile e PublicProfile).
+   Nas outras páginas, o header é fixed mas o conteúdo inicia imediatamente
+   abaixo sem espaçamento adicional para melhor aproveitamento do espaço.
+   
+   Classes removidas das páginas:
+   - Home.tsx
+   - Map.tsx
+   - Favorites.tsx
+   - CultureHome.tsx
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* Altura do header para referência (não mais usado para padding) */
+:root {
+  --header-height: 58px;
+}
+
+/* REMOVIDO: .page-with-header-spacing - não mais necessário */
+/* O conteúdo agora inicia imediatamente abaixo do header fixed */
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+   SCROLLBAR GLOBAL — OCULTA MAS MANTÉM FUNCIONALIDADE
+   ══════════════════════════════════════════════════════════════════════════
+   Esconde a barra de scroll vertical em toda a aplicação
+   Funcionalidade de scroll mantida (mouse wheel, touch, trackpad)
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* Firefox: oculta scrollbar */
+* {
+  scrollbar-width: none !important;
+}
+
+/* Webkit (Chrome, Safari, Edge): oculta scrollbar */
+*::-webkit-scrollbar {
+  display: none !important;
+}
+
+/* IE/Edge: oculta scrollbar */
+* {
+  -ms-overflow-style: none !important;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+   LAYOUT MAPA — ESTRUTURA VERTICAL RESPONSIVA
+   ══════════════════════════════════════════════════════════════════════════
+   
+   Garante que o mapa ocupa toda a altura disponível com três áreas:
+   1. Header no topo (auto)
+   2. Mapa no centro (flex, ocupa espaço restante)
+   3. Bottom sheet na base (auto, sempre visível)
+   
+   Funciona em todos os dispositivos sem cortes ou sobreposições.
+*/
+
+.maps-layout {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+
+.maps-header {
+  min-height: 0;
+  flex-shrink: 0;
+}
+
+.maps-center {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.maps-bottom {
+  min-height: 0;
+  flex-shrink: 0;
+}
+
+/* Suporte para safe area em dispositivos móveis */
+@supports (padding: max(0px)) {
+  .maps-bottom {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* Fallback para navegadores que não suportam dvh */
+@supports not (height: 100dvh) {
+  .maps-layout {
+    height: 100vh;
+  }
+}

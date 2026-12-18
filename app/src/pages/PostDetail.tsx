@@ -4,8 +4,10 @@ import { translateUserType, translatePostCategory } from '@/utils/translations';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useScrollTop } from '@/hooks/useScrollTop';
 import { useTheme } from '@/context/ThemeContext';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
+import BackButton from '@/components/BackButton';
 import {
-  ChevronLeft, Heart, Share2, ThumbsUp,
+  ChevronLeft, Heart, Share2, Bookmark,
   MapPin, Tag, Info, Hash, ChevronDown, ChevronUp, Flag, X, Loader2,
 } from 'lucide-react';
 import GalleryCarousel from '@/components/GalleryCarousel';
@@ -22,7 +24,7 @@ import { useFavorites } from '@/context/FavoritesContext';
 
 interface Post {
   id: string;
-  author: { id: string; name: string; avatar?: string; type: string; isFollowing?: boolean };
+  author: { id: string; name: string; avatar?: string; type: string; role?: string; isFollowing?: boolean };
   description: string;
   image?: string;
   images?: string[];
@@ -76,13 +78,11 @@ interface PostDetailProps {
 const TYPE_COLORS: Record<string, string> = {
   guide: '#F4821F', curator: '#F4821F',
   traveler: '#2BB5C8', tourist: '#2BB5C8',
-  resident: '#1B5E3B', local_resident: '#1B5E3B',
   business: '#7B5EA7', local_business: '#7B5EA7',
 };
 const TYPE_BG: Record<string, string> = {
   guide: '#FFF3E0', curator: '#FFF3E0',
   traveler: '#E0F7FA', tourist: '#E0F7FA',
-  resident: '#EEF7F0', local_resident: '#EEF7F0',
   business: '#F3E8FF', local_business: '#F3E8FF',
 };
 
@@ -113,6 +113,18 @@ export default function PostDetail({
   post, onBack, onLike, onSave, onShare, onAuthorPress,
 }: PostDetailProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage(
+    `post-${post.id}`, 
+    post.title || 'Publicação',
+    { 
+      postId: post.id,
+      authorId: post.author?.id,
+      province: post.province
+    }
+  );
+  
   const { user } = useAuth();
   const { isDark } = useTheme();
   const mountedRef = useRef(true);
@@ -321,13 +333,20 @@ export default function PostDetail({
                   className="absolute top-0 left-0 right-0 px-4 pt-5 flex items-center justify-between"
                   style={{ zIndex: 3 }}
                 >
-                  <button
-                    onClick={onBack}
-                    className="w-9 h-9 rounded-full flex items-center justify-center"
-                    style={{ background: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(8px)' }}
-                  >
-                    <ChevronLeft size={20} className="text-white" strokeWidth={2.5} />
-                  </button>
+                  <div style={{ 
+                    background: 'rgba(0,0,0,0.35)', 
+                    backdropFilter: 'blur(8px)',
+                    borderRadius: '50%'
+                  }}>
+                    <BackButton
+                      onBack={onBack}
+                      fallback={{ path: 'home', label: 'Início' }}
+                      size="md"
+                      variant="minimal"
+                      iconColor="white"
+                      ariaLabel="Voltar"
+                    />
+                  </div>
                   <div className="flex items-center gap-2">
                     <motion.button
                       whileTap={{ scale: 0.9 }}
@@ -337,21 +356,7 @@ export default function PostDetail({
                     >
                       <Share2 size={16} className="text-white" strokeWidth={2} />
                     </motion.button>
-                    {/* LIKE — polegar para cima (ThumbsUp). Estado/contagem do PostsContext. */}
-                    <motion.button
-                      whileTap={{ scale: 0.9 }}
-                      onClick={() => { toggleLike(detail.id); onLike?.(detail.id); }}
-                      disabled={isToggling(detail.id)}
-                      aria-label={getLike(detail.id).isLiked ? 'Remover like' : 'Gostar'}
-                      className="w-9 h-9 rounded-full flex items-center justify-center"
-                      style={{
-                        background: getLike(detail.id).isLiked ? '#0EA5E9' : 'rgba(0,0,0,0.35)',
-                        backdropFilter: 'blur(8px)',
-                      }}
-                    >
-                      <ThumbsUp size={16} fill={getLike(detail.id).isLiked ? 'white' : 'none'} className="text-white" strokeWidth={2} />
-                    </motion.button>
-                    {/* FAVORITO — coração azul, mesma posição/estilo do DestinationDetail.
+                    {/* GUARDAR — bookmark verde, mesma posição/estilo do DestinationDetail.
                         Usa o FavoritesContext (mesma fonte de verdade do feed e de Locais/Serviços/Cultura). */}
                     <motion.button
                       whileTap={{ scale: 0.9 }}
@@ -368,11 +373,11 @@ export default function PostDetail({
                       })}
                       className="w-9 h-9 rounded-full flex items-center justify-center"
                       style={{
-                        background: isFavorite(detail.id) ? '#0EA5E9' : 'rgba(0,0,0,0.35)',
+                        background: isFavorite(detail.id) ? '#1B5E3B' : 'rgba(0,0,0,0.35)',
                         backdropFilter: 'blur(8px)',
                       }}
                     >
-                      <Heart size={16} fill={isFavorite(detail.id) ? 'white' : 'none'} className="text-white" strokeWidth={2} />
+                      <Bookmark size={16} fill={isFavorite(detail.id) ? 'white' : 'none'} className="text-white" strokeWidth={2} />
                     </motion.button>
                   </div>
                 </div>
@@ -391,36 +396,53 @@ export default function PostDetail({
                       )}
                       <span className="text-white/40">·</span>
                       <div className="flex items-center gap-1">
-                        <ThumbsUp size={12} fill="#0EA5E9" stroke="none" />
+                        <Heart size={12} fill="#EF4444" stroke="#EF4444" strokeWidth={2} />
                         <span className="text-white font-black text-xs">{getLike(detail.id).likesCount}</span>
                       </div>
                     </div>
 
-                    {/* Botão Sugerir — padrão DestinationDetail */}
-                    {!isSuggestSelf && (
+                    {/* Botões lado direito: Sugerir + Like */}
+                    <div className="flex items-center gap-2">
+                      {/* Botão Sugerir — padrão DestinationDetail */}
+                      {!isSuggestSelf && (
+                        <motion.button
+                          whileTap={{ scale: 0.9 }}
+                          onClick={toggleSuggest}
+                          disabled={isSuggestLoading}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all"
+                          style={{
+                            background: isSuggested ? 'rgba(27,94,59,0.9)' : 'rgba(0,0,0,0.35)',
+                            backdropFilter: 'blur(8px)',
+                          }}
+                          aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}
+                        >
+                          <svg
+                            width="12" height="12" viewBox="0 0 24 24" fill="none"
+                            stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+                            style={{ opacity: isSuggestLoading ? 0.5 : 1 }}
+                          >
+                            <path d="M22 2L11 13" /><path d="M22 2L15 22 11 13 2 9l20-7z" />
+                          </svg>
+                          <span className="text-white text-[11px] font-bold">
+                            {isSuggestLoading ? 'A sugerir…' : isSuggested ? 'Sugerido' : 'Sugerir'}
+                          </span>
+                        </motion.button>
+                      )}
+                      {/* LIKE — coração vermelho (Heart). Estado/contagem do PostsContext. */}
                       <motion.button
                         whileTap={{ scale: 0.9 }}
-                        onClick={toggleSuggest}
-                        disabled={isSuggestLoading}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all"
+                        onClick={() => { toggleLike(detail.id); onLike?.(detail.id); }}
+                        disabled={isToggling(detail.id)}
+                        aria-label={getLike(detail.id).isLiked ? 'Remover like' : 'Gostar desta publicação'}
+                        className="w-9 h-9 rounded-full flex items-center justify-center"
                         style={{
-                          background: isSuggested ? 'rgba(27,94,59,0.9)' : 'rgba(0,0,0,0.35)',
+                          background: getLike(detail.id).isLiked ? '#EF4444' : 'rgba(0,0,0,0.35)',
                           backdropFilter: 'blur(8px)',
                         }}
-                        aria-label={isSuggested ? 'Sugerido' : 'Sugerir perfil do autor'}
                       >
-                        <svg
-                          width="12" height="12" viewBox="0 0 24 24" fill="none"
-                          stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                          style={{ opacity: isSuggestLoading ? 0.5 : 1 }}
-                        >
-                          <path d="M22 2L11 13" /><path d="M22 2L15 22 11 13 2 9l20-7z" />
-                        </svg>
-                        <span className="text-white text-[11px] font-bold">
-                          {isSuggestLoading ? 'A sugerir…' : isSuggested ? 'Sugerido' : 'Sugerir'}
-                        </span>
+                        <Heart size={16} fill={getLike(detail.id).isLiked ? 'white' : 'none'} className="text-white" strokeWidth={2} />
                       </motion.button>
-                    )}
+                    </div>
                   </div>
                 </div>
 

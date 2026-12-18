@@ -28,13 +28,14 @@
  *   - isSelf=true  → botão oculto (utilizador não se pode auto-sugerir)
  *   - Estado visual só muda após resposta de sucesso da API
  *   - Erro da API → mostra mensagem, mantém estado anterior
- *   - Utilizador não autenticado → erro amigável
+ *   - Utilizador não autenticado → abre modal de autenticação via AuthPromptContext
  *   - Sem fallback, sem mock, sem dados fictícios
  */
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { usersApi } from '@/services/api';
 import { tokenStore } from '@/services/tokenStore';
+import { useAuthPrompt } from '@/context/AuthPromptContext';
 
 export type SuggestState = 'idle' | 'loading' | 'suggested' | 'error';
 
@@ -84,6 +85,7 @@ export function useSuggest(
   initialIsFollowing = false,
   currentUserId?: string | null,
 ): UseSuggestReturn {
+  const { requireAuth } = useAuthPrompt();
   const [state, setState] = useState<SuggestState>(() =>
     getInitialState(authorId, initialIsFollowing),
   );
@@ -168,8 +170,8 @@ export function useSuggest(
     }
 
     if (!tokenStore.getAccess()) {
-      setErrorMessage('Inicia sessão para sugerir este perfil.');
-      setState('error');
+      // Sem sessão → abrir modal de autenticação centralizado
+      requireAuth('Inicia sessão para sugerir este perfil.');
       return;
     }
 

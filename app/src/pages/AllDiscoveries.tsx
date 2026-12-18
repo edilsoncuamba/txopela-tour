@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { ChevronLeft, Star, Heart } from 'lucide-react';
+import { ChevronLeft, Star, Bookmark } from 'lucide-react';
 import { CategoryIcon } from '@/components/icons';
 import { localsApi } from '@/services/api';
 import { mapValidLocal, filterValidPublications, PLACEHOLDER_IMAGE } from '@/utils/dataValidation';
@@ -27,7 +27,11 @@ interface Discovery {
   images?: string[];
   categoryKey?: string;
   subcategory?: string;
-  contributor?: { name: string; type: 'guide' | 'traveler' | 'resident' | 'business' };
+  contributor?: {
+    id?: string;
+    name: string;
+    type: 'tourist' | 'business';
+  };
 }
 
 interface AllDiscoveriesProps {
@@ -192,9 +196,6 @@ export default function AllDiscoveries({ onBack, onSelectDiscovery }: AllDiscove
             <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
           </button>
           <h1 className="text-xl font-black flex-1 text-left" style={{ color: dm.text }}>Descobertas</h1>
-          {isLoading && (
-            <div className="w-4 h-4 border-2 border-gray-200 border-t-[#1B5E3B] rounded-full animate-spin" />
-          )}
           <button
             onClick={() => setShowFilters(f => !f)}
             className="w-9 h-9 rounded-full flex items-center justify-center"
@@ -323,9 +324,12 @@ export default function AllDiscoveries({ onBack, onSelectDiscovery }: AllDiscove
                     {/* Acções */}
                     <div className="flex items-center justify-between pt-1 border-t" style={{ borderColor: '#F3F4F6' }}>
                       <div className="flex items-center gap-2">
-                        <button onClick={e => handleFavorite(e, item)}
-                          style={{ color: isFavorite(item.id) ? '#0EA5E9' : '#9CA3AF' }}>
-                          <Heart size={13} fill={isFavorite(item.id) ? 'currentColor' : 'none'} />
+                        <button 
+                          onClick={e => handleFavorite(e, item)}
+                          style={{ color: isFavorite(item.id) ? '#1B5E3B' : '#9CA3AF' }}
+                          aria-label={isFavorite(item.id) ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+                        >
+                          <Bookmark size={13} fill={isFavorite(item.id) ? 'currentColor' : 'none'} />
                         </button>
                         {/* Sugerir = seguir o perfil do owner — POST /api/users/{id}/follow/ */}
                         <SuggestButton ownerId={(item as any).owner?.id} currentUserId={user?.id} />

@@ -9,7 +9,7 @@
 import type { RegisterRole } from '@/types/api';
 
 // ── Tipos de perfil disponíveis no cadastro público ───────────────────────────
-export type ProfileType = 'tourist' | 'local_resident' | 'business';
+export type ProfileType = 'tourist' | 'business';
 
 // ── Passo 1: selecção do tipo de perfil ──────────────────────────────────────
 export interface ProfileTypeOption {
@@ -31,15 +31,6 @@ export const PROFILE_TYPE_OPTIONS: ProfileTypeOption[] = [
     accent: '#60A5FA',
     bg: 'rgba(37,99,235,0.18)',
     role: 'tourist',
-  },
-  {
-    id: 'local_resident',
-    label: 'Morador local',
-    description: 'Sou residente local e quero partilhar publicações com a comunidade.',
-    icon: 'home',
-    accent: '#34D399',
-    bg: 'rgba(5,150,105,0.18)',
-    role: 'local_resident',
   },
   {
     id: 'business',
@@ -76,6 +67,7 @@ export interface BusinessFormData {
   businessWebsite: string;
   businessPhone: string;
   businessWhatsapp: string;
+  businessFoundedDate: string;
 }
 
 // Categorias aceites pela API (LocalCategory + extras pedidos no briefing)

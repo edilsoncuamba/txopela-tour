@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { MapPin, Wrench, FileText, ChevronRight, ChevronLeft } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
+import { useAuthPrompt } from '@/context/AuthPromptContext';
 import { canCreateBusiness } from '@/utils/permissions';
 
 // ── SuggestScreen ─────────────────────────────────────────────────────────────
@@ -56,6 +57,15 @@ export default function SuggestScreen({
 }: SuggestScreenProps) {
   const { isDark } = useTheme();
   const { user } = useAuth();
+  const { requireAuth } = useAuthPrompt();
+
+  // Defesa no próprio componente: se não há sessão, o visitante não deve
+  // ter chegado aqui, mas caso aconteça (acesso directo), bloqueia.
+  if (!user) {
+    requireAuth('Inicia sessão para sugerir publicações.');
+    onBack();
+    return null;
+  }
 
   const isBusiness = canCreateBusiness(user?.role, user?.type);
 

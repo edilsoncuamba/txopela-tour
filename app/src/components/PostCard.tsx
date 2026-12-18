@@ -191,19 +191,13 @@ export default function PostCard({ local, onPress, onAuthorPress }: PostCardProp
             {local.author.type && (
               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full"
                 style={{
-                  background: local.author.type === 'guide' ? '#FEF3C7'
-                    : local.author.type === 'business' ? '#EBF5FF'
-                    : local.author.type === 'resident' ? '#EEF7F0'
-                    : '#F3F4F6',
-                  color: local.author.type === 'guide' ? '#D97706'
-                    : local.author.type === 'business' ? '#3B82F6'
-                    : local.author.type === 'resident' ? '#1B5E3B'
-                    : '#6B7280',
+                  background: local.author.type === 'business' ? '#EBF5FF' : 
+                             local.author.type === 'curator' ? '#F0FDF4' : '#F3F4F6',
+                  color: local.author.type === 'business' ? '#3B82F6' : 
+                         local.author.type === 'curator' ? '#16A34A' : '#6B7280',
                 }}>
-                {local.author.type === 'guide' ? 'Guia'
-                  : local.author.type === 'business' ? 'Negócio'
-                  : local.author.type === 'resident' ? 'Residente'
-                  : 'Viajante'}
+                {local.author.type === 'business' ? 'Negócio' : 
+                 local.author.type === 'curator' ? 'Aprovador' : 'Turista'}
               </span>
             )}
             <span className="text-gray-300">•</span>

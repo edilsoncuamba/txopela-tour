@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Bell, Heart, MessageCircle, UserPlus, Calendar, Trash2 } from 'lucide-react';
 import Header from '@/components/Header';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
 import { notificationsApi } from '@/services/api';
 import { useScrollTop } from '@/hooks/useScrollTop';
 import { useTheme } from '@/context/ThemeContext';
@@ -40,6 +41,12 @@ function mapApiNotification(item: any): NotificationItem {
 export default function Notifications({
   onNotifications, onChat }: NotificationsProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage('notifications', 'Notificações', { 
+    section: 'user-notifications' 
+  });
+  
   const { isDark } = useTheme();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);

@@ -108,7 +108,7 @@ export default function ChangePassword({ onBack }: ChangePasswordProps) {
     <div
       className="min-h-screen w-full"
       style={{
-        background: 'linear-gradient(135deg, #0a1f10 0%, #0d2b18 50%, #0a1a0e 100%)',
+        background: 'linear-gradient(135deg, #0d3a24 0%, #1B5E3B 50%, #0d3a24 100%)',
         fontFamily: 'Inter, Nunito, sans-serif',
       }}
     >
@@ -146,9 +146,6 @@ export default function ChangePassword({ onBack }: ChangePasswordProps) {
           </motion.button>
           <div>
             <h1 className="text-2xl font-black text-left" style={{ color: 'white' }}>Alterar Senha</h1>
-            <p className="text-sm text-left" style={{ color: 'rgba(255,255,255,0.6)' }}>
-              Defina uma nova senha para a sua conta
-            </p>
           </div>
         </div>
 
@@ -163,20 +160,6 @@ export default function ChangePassword({ onBack }: ChangePasswordProps) {
             boxShadow: '0 8px 32px rgba(0,0,0,0.3)',
           }}
         >
-          {/* Info header */}
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-2xl flex items-center justify-center"
-              style={{ background: 'rgba(43,181,200,0.15)', border: '1px solid rgba(43,181,200,0.2)' }}>
-              <Lock size={18} style={{ color: '#7DDCE8' }} />
-            </div>
-            <div>
-              <p className="text-sm font-black text-left" style={{ color: 'white' }}>Segurança da conta</p>
-              <p className="text-xs text-left" style={{ color: 'rgba(255,255,255,0.55)' }}>
-                Use uma senha forte com pelo menos 6 caracteres
-              </p>
-            </div>
-          </div>
-
           <div className="space-y-4 mb-8">
             <PasswordField label="Senha Atual *"          fieldKey="current" />
             <PasswordField label="Nova Senha *"           fieldKey="new"     placeholder="Mín. 6 caracteres" />
@@ -197,8 +180,8 @@ export default function ChangePassword({ onBack }: ChangePasswordProps) {
             <motion.button whileTap={{ scale: 0.97 }} onClick={handleSubmit} disabled={saving}
               className="flex-[2] py-3 rounded-xl text-white text-sm font-bold flex items-center justify-center gap-2 transition-all"
               style={{
-                background: saving ? 'rgba(255,255,255,0.15)' : 'linear-gradient(135deg, #0F4C2A, #1B7A45)',
-                boxShadow: saving ? 'none' : '0 4px 18px rgba(15,76,42,0.38)',
+                background: saving ? 'rgba(255,255,255,0.15)' : '#1B5E3B',
+                boxShadow: saving ? 'none' : '0 4px 18px rgba(27,94,59,0.35)',
                 cursor: saving ? 'not-allowed' : 'pointer',
                 opacity: saving ? 0.7 : 1,
               }}>

@@ -676,7 +676,7 @@ export default function AddService({ onSuccess, onBack }: AddServiceProps) {
     }
   };
 
-  if (user?.type !== 'business' && user?.type !== 'guide') {
+  if (user?.type !== 'business') {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center"
         style={{ background: '#F5F5F0', fontFamily: 'Nunito, sans-serif' }}>

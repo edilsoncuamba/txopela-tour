@@ -7,6 +7,10 @@ interface BottomNavProps {
   onTabChange: (tab: TabType) => void;
   /** Label dinâmico para o tab 'add' — varia com o role do utilizador */
   addLabel?: string;
+  /** Modo visitante — oculta tabs privados e mostra botão de login */
+  isGuest?: boolean;
+  /** Callback de login para visitantes */
+  onGuestLogin?: () => void;
 }
 
 const BLUE      = '#0077B6';
@@ -90,8 +94,18 @@ const navItems: { tab: TabType; label: string; icon: (a: boolean, dark: boolean)
   },
 ];
 
-export default function BottomNav({ activeTab, onTabChange, addLabel }: BottomNavProps) {
+export default function BottomNav({ activeTab, onTabChange, addLabel, isGuest, onGuestLogin }: BottomNavProps) {
   const { isDark } = useTheme();
+
+  // Tabs públicos (sempre visíveis)
+  const publicTabs: TabType[] = ['home', 'map', 'culture'];
+  // Tabs privados (visitantes vêem botão de login ao clicar)
+  const privateTabs: TabType[] = ['add', 'explore', 'profile'];
+
+  // Itens a mostrar para visitantes: apenas tabs públicos
+  const visibleItems = isGuest
+    ? navItems.filter(item => publicTabs.includes(item.tab))
+    : navItems;
 
   return (
     <nav
@@ -107,24 +121,19 @@ export default function BottomNav({ activeTab, onTabChange, addLabel }: BottomNa
           : '1px solid rgba(0,0,0,0.06)',
         fontFamily: 'Inter, sans-serif',
         transition: 'background 0.3s ease, border-color 0.3s ease',
-        /* Evita re-paint durante scroll em dispositivos lentos */
         willChange: 'transform',
       }}
     >
       <div
         className="flex items-center justify-around"
         style={{
-          /* pt-1 para espaço acima dos ícones.
-             pb adapta-se ao safe-area do dispositivo:
-             - iPhone com home bar: env() devolve ~34px
-             - Android sem barra: max garante mínimo de 12px */
           paddingTop: '4px',
           paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
           paddingLeft:  'max(4px, env(safe-area-inset-left))',
           paddingRight: 'max(4px, env(safe-area-inset-right))',
         }}
       >
-        {navItems.map(item => {
+        {visibleItems.map(item => {
           const active      = activeTab === item.tab;
           const activeColor = isDark ? BLUE_DARK : BLUE;
           const mutedColor  = isDark ? '#4A5568' : '#94A3B8';
@@ -132,7 +141,6 @@ export default function BottomNav({ activeTab, onTabChange, addLabel }: BottomNa
             <button
               key={item.tab}
               onClick={() => onTabChange(item.tab)}
-              /* min-h-[44px] garante área de toque mínima (Apple HIG / WCAG 2.5.5) */
               className="flex flex-col items-center gap-0.5 py-1.5 flex-1 min-h-[44px] justify-center"
               style={{ WebkitTapHighlightColor: 'transparent' }}
             >
@@ -146,6 +154,32 @@ export default function BottomNav({ activeTab, onTabChange, addLabel }: BottomNa
             </button>
           );
         })}
+
+        {/* Botão de login para visitantes — substitui os tabs privados */}
+        {isGuest && (
+          <button
+            onClick={onGuestLogin}
+            className="flex flex-col items-center gap-0.5 py-1.5 flex-1 min-h-[44px] justify-center"
+            style={{ WebkitTapHighlightColor: 'transparent' }}
+          >
+            <div
+              className="w-8 h-8 rounded-full flex items-center justify-center"
+              style={{ background: 'linear-gradient(135deg, #0F4C2A 0%, #1B7A45 100%)' }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4"/>
+                <polyline points="10 17 15 12 10 7"/>
+                <line x1="15" y1="12" x2="3" y2="12"/>
+              </svg>
+            </div>
+            <span
+              className="text-[10px] font-semibold tracking-tight leading-none"
+              style={{ color: isDark ? BLUE_DARK : BLUE }}
+            >
+              Entrar
+            </span>
+          </button>
+        )}
       </div>
     </nav>
   );

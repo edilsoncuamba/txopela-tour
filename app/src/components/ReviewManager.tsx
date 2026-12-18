@@ -23,6 +23,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Star, AlertCircle, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { useAuthPrompt } from '@/context/AuthPromptContext';
 import { reviewsApi } from '@/services/api';
 import ReviewForm from './reviews/ReviewForm';
 import ReviewCard from './reviews/ReviewCard';
@@ -47,6 +48,7 @@ export default function ReviewManager({
   onReviewsUpdated,
 }: ReviewManagerProps) {
   const { user } = useAuth();
+  const { requireAuth } = useAuthPrompt();
 
   const [reviews,    setReviews]    = useState<Review[]>(initialReviews);
   const [error,      setError]      = useState<string | null>(null);
@@ -108,6 +110,10 @@ export default function ReviewManager({
   // POST /api/locals/{id}/reviews/ ou POST /api/services/{id}/reviews/
   // body: { rating: 1-5, comment: string }  (campos exactos do schema)
   const handleSubmit = async () => {
+    if (!user) {
+      requireAuth('Inicia sessão para submeter uma avaliação.');
+      return;
+    }
     if (!rating || rating < 1 || rating > 5) {
       setError('Selecciona uma classificação entre 1 e 5 estrelas.');
       return;
@@ -226,11 +232,14 @@ export default function ReviewManager({
             </span>
           )}
         </h2>
-        {showCreateForm && user && !showForm && (
+        {showCreateForm && !showForm && (
           <motion.button
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            onClick={() => setShowForm(true)}
+            onClick={() => {
+              if (!user) { requireAuth('Inicia sessão para avaliar este local.'); return; }
+              setShowForm(true);
+            }}
             className="px-4 py-2 rounded-xl text-sm font-bold text-white"
             style={{ background: '#1B5E3B' }}
           >
@@ -279,9 +288,12 @@ export default function ReviewManager({
           <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>
             Ainda não há avaliações
           </p>
-          {showCreateForm && user && (
+          {showCreateForm && (
             <button
-              onClick={() => setShowForm(true)}
+              onClick={() => {
+                if (!user) { requireAuth('Inicia sessão para avaliar este local.'); return; }
+                setShowForm(true);
+              }}
               className="mt-2 px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: '#1B5E3B', color: 'white' }}
             >

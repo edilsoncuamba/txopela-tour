@@ -109,6 +109,15 @@ export function AuthField({
         <input
           {...inputProps}
           type={inputType}
+          onKeyDown={(e) => {
+            // Prevenir submit indevido ao pressionar Enter
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+            // Chamar onKeyDown customizado se fornecido
+            inputProps.onKeyDown?.(e as any);
+          }}
           className="auth-input flex-1 text-sm focus:outline-none placeholder:text-white/40"
           style={{
             color: 'white',

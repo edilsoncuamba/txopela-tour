@@ -13,8 +13,9 @@
  */
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Heart, Star, Search, X, ThumbsUp } from 'lucide-react';
+import { Heart, Star, Search, X } from 'lucide-react';
 import { useFavorites, type FavoriteItem, type FavoriteType } from '@/context/FavoritesContext';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
 import { PLACEHOLDER_IMAGE } from '@/utils/dataValidation';
 import DestinationDetail from '@/pages/DestinationDetail';
 import ServiceDetail from '@/pages/ServiceDetail';
@@ -29,6 +30,8 @@ import { useAuth } from '@/context/AuthContext';
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
 interface FavoritesProps {
+  /** Query de pesquisa vinda do header centralizado */
+  searchQuery?: string;
   onLocalPress: (local: Local) => void;
   onNotifications?: () => void;
   onChat?: () => void;
@@ -110,12 +113,18 @@ function SuggestButton({ item }: { item: FavoriteItem }) {
   );
 }
 
-export default function Favorites({ onLocalPress, onAuthorPress }: FavoritesProps) {
+export default function Favorites({ searchQuery = '', onLocalPress, onAuthorPress }: FavoritesProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage('favorites', 'Favoritos', { 
+    section: 'user-favorites' 
+  });
+  
   const { favorites, toggleFavorite } = useFavorites();
 
   const [filter, setFilter]           = useState<FilterType>('todos');
-  const [search, setSearch]           = useState('');
+  // Removido: search state - agora usa searchQuery do header centralizado
   const [showFilters, setShowFilters] = useState(false);
   const [selectedDetail, setSelectedDetail] = useState<any>(null);
   const [detailType, setDetailType]   = useState<FavoriteType | null>(null);
@@ -126,9 +135,11 @@ export default function Favorites({ onLocalPress, onAuthorPress }: FavoritesProp
     filter === 'heritage'? favorites.filter(f => f.type === 'heritage' || (f.type === 'local' && f.categoryKey === 'cultura')) :
     favorites.filter(f => f.type === filter)
   ).filter(f =>
-    !search ||
-    f.name.toLowerCase().includes(search.toLowerCase()) ||
-    (f.provincia ?? '').toLowerCase().includes(search.toLowerCase()),
+    !searchQuery ||
+    f.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (typeof f.raw?.title === 'string' &&
+      f.raw.title.toLowerCase().includes(searchQuery.toLowerCase())) ||
+    (f.provincia ?? '').toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
   // ── Abrir detalhe — usa dados cached (raw) sem delay de API ─────────────
@@ -201,7 +212,10 @@ export default function Favorites({ onLocalPress, onAuthorPress }: FavoritesProp
         onAuthorPress={onAuthorPress ? (a) => {
           setSelectedDetail(null);
           setDetailType(null);
-          onAuthorPress({ id: a.id, name: a.name, avatar: a.avatar, type: a.type || 'tourist' });
+          // Só navegar se o tipo for válido
+          if (a.type) {
+            onAuthorPress({ id: a.id, name: a.name, avatar: a.avatar, type: a.type });
+          }
         } : undefined}
       />
     );
@@ -245,39 +259,68 @@ export default function Favorites({ onLocalPress, onAuthorPress }: FavoritesProp
 
   // ── Lista ─────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen pb-24" style={{ background: '#F5F5F0', fontFamily: 'Nunito, sans-serif' }}>
+    <div className="min-h-screen pb-4" style={{ background: '#F5F5F0', fontFamily: 'Nunito, sans-serif' }}>
 
-      {/* Header */}
-      <div className="bg-white px-4 pt-5 pb-3 shadow-sm sticky top-0 z-10">
+      {/* Header compacto — filtros na mesma linha do ícone */}
+      <div className="bg-white px-4 pt-3 pb-2 shadow-sm sticky top-0 z-10">
 
-        {/* Linha: barra de pesquisa + ícone funil (igual AllDiscoveries) */}
-        <div className="flex items-center gap-2 mb-0">
-          {/* Search */}
-          <div className="flex-1 flex items-center gap-2 px-4 py-2.5 rounded-2xl"
-            style={{ background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-            <Search size={15} style={{ color: '#9CA3AF', flexShrink: 0 }} />
-            <input
-              type="text"
-              placeholder="Pesquisar favoritos..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="flex-1 text-sm bg-transparent focus:outline-none"
-              style={{ color: '#1A1A1A' }}
-            />
-            {search && (
-              <button onClick={() => setSearch('')}>
-                <X size={13} style={{ color: '#9CA3AF' }} />
-              </button>
+        {/* Linha única: filtros (quando abertos) + ícone funil NO CANTO DIREITO */}
+        <div className="flex items-center justify-end gap-2">
+
+          {/* Filtros — aparecem À ESQUERDA do ícone quando showFilters=true */}
+          <AnimatePresence>
+            {showFilters && (
+              <motion.div
+                key="filters"
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 'auto', opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="overflow-hidden flex-1"
+              >
+                <div className="flex gap-2 overflow-x-auto scrollbar-hide">
+                  {FILTERS.map(f => {
+                    const isActive = filter === f.id;
+                    const c = f.color;
+                    return (
+                      <button
+                        key={f.id}
+                        onClick={() => setFilter(f.id)}
+                        className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all"
+                        style={{
+                          background: isActive ? c + '18' : '#F3F4F6',
+                          color:      isActive ? c       : '#6B7280',
+                          border:     isActive ? `1.5px solid ${c}60` : '1.5px solid transparent',
+                        }}
+                      >
+                        {f.id === 'todos' ? (
+                          /* grid 2×2 — igual ao "Todos" de AllDiscoveries */
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                            stroke={isActive ? c : '#6B7280'} strokeWidth="2.2"
+                            strokeLinecap="round" strokeLinejoin="round">
+                            <rect x="3" y="3" width="7" height="7" rx="1" />
+                            <rect x="14" y="3" width="7" height="7" rx="1" />
+                            <rect x="3" y="14" width="7" height="7" rx="1" />
+                            <rect x="14" y="14" width="7" height="7" rx="1" />
+                          </svg>
+                        ) : (
+                          <CategoryIcon id={f.tagId} size={13} color={isActive ? c : '#6B7280'} strokeWidth={1.6} />
+                        )}
+                        {f.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
             )}
-          </div>
+          </AnimatePresence>
 
-          {/* Ícone funil — mesmo estilo de AllDiscoveries */}
+          {/* Ícone funil — sempre no canto direito */}
           <button
             onClick={() => setShowFilters(f => !f)}
             className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0"
             style={{ background: '#F3F4F6' }}
           >
-            {/* Mesmo SVG de funil do AllDiscoveries */}
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
               stroke={showFilters || filter !== 'todos' ? '#1B5E3B' : '#6B7280'}
               strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -285,63 +328,15 @@ export default function Favorites({ onLocalPress, onAuthorPress }: FavoritesProp
             </svg>
           </button>
         </div>
-
-        {/* Filtros — pills com ícone + gradiente translúcido, sem contador */}
-        <AnimatePresence>
-          {showFilters && (
-            <motion.div
-              key="filters"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              className="overflow-hidden"
-            >
-              <div className="flex gap-2 pt-3 overflow-x-auto scrollbar-hide pb-1">
-                {FILTERS.map(f => {
-                  const isActive = filter === f.id;
-                  const c = f.color;
-                  return (
-                    <button
-                      key={f.id}
-                      onClick={() => setFilter(f.id)}
-                      className="flex-shrink-0 flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all"
-                      style={{
-                        background: isActive ? c + '18' : '#F3F4F6',
-                        color:      isActive ? c       : '#6B7280',
-                        border:     isActive ? `1.5px solid ${c}60` : '1.5px solid transparent',
-                      }}
-                    >
-                      {f.id === 'todos' ? (
-                        /* grid 2×2 — igual ao "Todos" de AllDiscoveries */
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
-                          stroke={isActive ? c : '#6B7280'} strokeWidth="2.2"
-                          strokeLinecap="round" strokeLinejoin="round">
-                          <rect x="3" y="3" width="7" height="7" rx="1" />
-                          <rect x="14" y="3" width="7" height="7" rx="1" />
-                          <rect x="3" y="14" width="7" height="7" rx="1" />
-                          <rect x="14" y="14" width="7" height="7" rx="1" />
-                        </svg>
-                      ) : (
-                        <CategoryIcon id={f.tagId} size={15} color={isActive ? c : '#6B7280'} strokeWidth={1.6} />
-                      )}
-                      {f.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
 
-      {/* Grid */}
-      <div className="px-4 pt-4">
+      {/* Grid — padding reduzido para melhor aproveitamento do espaço */}
+      <div className="px-3 pt-3">
         <AnimatePresence mode="popLayout">
           {visible.length === 0 ? (
             <motion.div key="empty"
               initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-              className="flex flex-col items-center justify-center py-20 gap-3">
+              className="flex flex-col items-center justify-center py-16 gap-3">
               <div className="w-16 h-16 rounded-full flex items-center justify-center"
                 style={{ background: '#EFF8FF' }}>
                 <Heart size={28} style={{ color: '#93C5FD' }} />
@@ -355,7 +350,7 @@ export default function Favorites({ onLocalPress, onAuthorPress }: FavoritesProp
               </p>
             </motion.div>
           ) : (
-            <motion.div key="grid" className="grid grid-cols-2 gap-3">
+            <motion.div key="grid" className="grid grid-cols-2 gap-2.5">
               {visible.map(item => (
                 <motion.div
                   key={item.id}
@@ -408,8 +403,8 @@ function LocalDiscoveryCard({
 
   return (
     <>
-      {/* ── Imagem ── */}
-      <div className="relative" style={{ height: 200 }}>
+      {/* ── Imagem — altura reduzida para 180px ── */}
+      <div className="relative" style={{ height: 180 }}>
         <img
           src={item.image || PLACEHOLDER_IMAGE}
           alt={item.name}
@@ -420,7 +415,7 @@ function LocalDiscoveryCard({
           style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.4) 0%, transparent 50%)' }} />
 
         {/* Rating badge — fundo escuro canto inferior esquerdo */}
-        <div className="absolute bottom-3 left-3 flex items-center gap-1 px-2.5 py-1.5 rounded-full"
+        <div className="absolute bottom-2 left-2 flex items-center gap-1 px-2 py-1 rounded-full"
           style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)' }}>
           <Star size={12}
             fill={item.rating && item.rating > 0 ? '#FBBF24' : 'none'}
@@ -435,15 +430,15 @@ function LocalDiscoveryCard({
 
         {/* Badge (Raro / Secreto) — topo esquerdo */}
         {raw?.badge && (
-          <span className="absolute top-3 left-3 text-[9px] font-bold px-2 py-0.5 rounded-full text-white"
+          <span className="absolute top-2 left-2 text-[9px] font-bold px-2 py-0.5 rounded-full text-white"
             style={{ background: raw.badgeBg ?? '#6B7280' }}>
             {raw.badge}
           </span>
         )}
       </div>
 
-      {/* ── Corpo branco ── */}
-      <div className="p-2.5 text-left">
+      {/* ── Corpo branco — padding reduzido ── */}
+      <div className="p-2 text-left">
         {/* Nome + tag categoria */}
         <div className="flex items-start justify-between mb-1">
           <h3 className="text-sm font-black leading-tight flex-1" style={{ color: '#1A1A1A' }}>
@@ -504,8 +499,8 @@ function FullImageCard({
     const locStr = [item.distrito, item.provincia].filter(Boolean).join(' · ');
     return (
       <>
-        {/* Imagem */}
-        <div className="relative" style={{ height: 200 }}>
+        {/* Imagem — altura reduzida para 180px */}
+        <div className="relative" style={{ height: 180 }}>
           <img
             src={item.image || PLACEHOLDER_IMAGE}
             alt={item.name}
@@ -515,7 +510,7 @@ function FullImageCard({
           <div className="absolute inset-0"
             style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.4) 0%, transparent 50%)' }} />
           {/* Rating badge */}
-          <div className="absolute bottom-3 left-3 flex items-center gap-1 px-2.5 py-1.5 rounded-full"
+          <div className="absolute bottom-2 left-2 flex items-center gap-1 px-2 py-1 rounded-full"
             style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)' }}>
             <Star size={12} fill="#FBBF24" stroke="none" />
             <span className="text-white text-xs font-bold">
@@ -528,15 +523,15 @@ function FullImageCard({
 
           {/* Badge (Raro / Novidade / etc.) — topo esquerdo */}
           {(item.raw?.badge) && (
-            <span className="absolute top-3 left-3 text-[9px] font-bold px-2 py-0.5 rounded-full text-white"
+            <span className="absolute top-2 left-2 text-[9px] font-bold px-2 py-0.5 rounded-full text-white"
               style={{ background: item.raw.badgeBg ?? '#6B7280' }}>
               {item.raw.badge}
             </span>
           )}
         </div>
 
-        {/* Corpo branco */}
-        <div className="p-2.5 text-left">
+        {/* Corpo branco — padding reduzido */}
+        <div className="p-2 text-left">
           <div className="flex items-start justify-between mb-1">
             <h3 className="text-sm font-black leading-tight flex-1" style={{ color: '#1A1A1A' }}>
               {item.name}
@@ -578,8 +573,8 @@ function FullImageCard({
   const locStr = [item.distrito, item.provincia].filter(Boolean).join(' · ');
   return (
     <>
-      {/* Imagem */}
-      <div className="relative" style={{ height: 200 }}>
+      {/* Imagem — altura reduzida para 180px */}
+      <div className="relative" style={{ height: 180 }}>
         <img
           src={item.image || PLACEHOLDER_IMAGE}
           alt={item.name}
@@ -590,10 +585,13 @@ function FullImageCard({
           style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.4) 0%, transparent 50%)' }} />
 
         {/* Rating / likes badge — fundo escuro canto inferior esquerdo */}
-        <div className="absolute bottom-3 left-3 flex items-center gap-1 px-2.5 py-1.5 rounded-full"
+        <div className="absolute bottom-2 left-2 flex items-center gap-1 px-2 py-1 rounded-full"
           style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)' }}>
-          <ThumbsUp size={11} fill={item.raw?.likesCount > 0 ? '#60A5FA' : 'none'}
-            color={item.raw?.likesCount > 0 ? '#60A5FA' : '#9CA3AF'} />
+          <Heart 
+            size={11} 
+            fill={item.raw?.likesCount > 0 ? '#EF4444' : 'none'}
+            color={item.raw?.likesCount > 0 ? '#EF4444' : '#9CA3AF'} 
+          />
           <span className="text-white text-xs font-bold">
             {item.raw?.likesCount > 0 ? item.raw.likesCount : '0'}
           </span>
@@ -601,15 +599,15 @@ function FullImageCard({
 
         {/* Badge categoria — topo esquerdo */}
         {item.tag && (
-          <span className="absolute top-3 left-3 text-[9px] font-bold px-2 py-0.5 rounded-full text-white"
+          <span className="absolute top-2 left-2 text-[9px] font-bold px-2 py-0.5 rounded-full text-white"
             style={{ background: postColor }}>
             {item.tag}
           </span>
         )}
       </div>
 
-      {/* Corpo branco */}
-      <div className="p-2.5 text-left">
+      {/* Corpo branco — padding reduzido */}
+      <div className="p-2 text-left">
         <div className="flex items-start justify-between mb-1">
           <h3 className="text-sm font-black leading-tight flex-1" style={{ color: '#1A1A1A' }}>
             {item.name}

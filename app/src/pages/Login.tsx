@@ -9,6 +9,8 @@ interface LoginProps {
   onLogin: () => void;
   onRegister: () => void;
   onForgotPassword: () => void;
+  /** Opcional: botão de voltar para visitantes que abriram o login a partir da app pública */
+  onBack?: () => void;
 }
 
 // Slides de destinos moçambicanos para o fundo
@@ -36,7 +38,7 @@ const slides = [
 ];
 
 export default function Login({
-  onLogin, onRegister, onForgotPassword }: LoginProps) {
+  onLogin, onRegister, onForgotPassword, onBack }: LoginProps) {
   useScrollTop();
   const [email, setEmail]         = useState('');
   const [password, setPassword]   = useState('');
@@ -361,6 +363,8 @@ export default function Login({
                 Criar conta →
               </motion.button>
             </div>
+
+
 
 
           </div>

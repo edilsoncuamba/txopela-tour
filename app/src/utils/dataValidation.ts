@@ -165,6 +165,11 @@ function pick(key: string): { badge: string; badgeBg: string } {
  * Converte o role raw da API para o tipo interno normalizado.
  * Devolve undefined quando o role está ausente — nunca inventa um valor.
  *
+ * Frontend trabalha apenas com: 'tourist' e 'business'
+ * 
+ * IMPORTANTE: Valores históricos (local_resident, resident, traveler, guide, curator)
+ * retornam undefined. O sistema deve tratar explicitamente perfis inválidos.
+ *
  * DIAGNÓSTICO: Se esta função receber undefined/null, significa que o backend
  * não está a incluir o campo role/type no objecto author/owner/provider.
  * Endpoint afectado deve ser corrigido para incluir o role do utilizador.
@@ -173,13 +178,21 @@ function pick(key: string): { badge: string; badgeBg: string } {
 export function resolveUserType(
   role: string | undefined | null,
   _context?: string,
-): 'guide' | 'traveler' | 'resident' | 'business' | undefined {
+): 'tourist' | 'business' | undefined {
   if (!role) return undefined;
   const r = role.toLowerCase();
-  if (r === 'guide' || r === 'curator') return 'guide';
+  
+  // Business e suas variantes
   if (r === 'business' || r === 'local_business') return 'business';
-  if (r === 'resident' || r === 'local_resident') return 'resident';
-  if (r === 'tourist' || r === 'traveler') return 'traveler';
+  
+  // Tourist e suas variantes
+  if (r === 'tourist' || r === 'traveler') return 'tourist';
+  
+  // Valores históricos não suportados - retornar undefined explicitamente
+  if (r === 'resident' || r === 'local_resident') return undefined;
+  if (r === 'guide' || r === 'curator') return undefined;
+  
+  // Qualquer outro valor desconhecido
   return undefined;
 }
 
@@ -353,7 +366,34 @@ export function mapValidLocal(item: any): any | null {
       longitude:          item.location.longitude           ?? undefined,
     } : undefined,
     melhorEpoca: item.bestSeason || item.best_season || '',
-    destaques: Array.isArray(item.highlights) ? item.highlights : [],
+    destaques: (() => {
+      if (Array.isArray(item.highlights)) {
+        return item.highlights.map((h: any) => String(h).trim()).filter(Boolean);
+      }
+      if (typeof item.highlights === 'string' && item.highlights) {
+        try {
+          const parsed = JSON.parse(item.highlights);
+          return Array.isArray(parsed) ? parsed.map((h: any) => String(h).trim()).filter(Boolean) : [];
+        } catch {
+          return item.highlights.split(',').map((h: string) => h.trim()).filter(Boolean);
+        }
+      }
+      return [];
+    })(),
+    amenities: (() => {
+      if (Array.isArray(item.amenities)) {
+        return item.amenities.map((a: any) => String(a).trim()).filter(Boolean);
+      }
+      if (typeof item.amenities === 'string' && item.amenities) {
+        try {
+          const parsed = JSON.parse(item.amenities);
+          return Array.isArray(parsed) ? parsed.map((a: any) => String(a).trim()).filter(Boolean) : [];
+        } catch {
+          return item.amenities.split(',').map((a: string) => a.trim()).filter(Boolean);
+        }
+      }
+      return [];
+    })(),
     tipo: item.subcategory || '',
     phone: item.contact?.phone ?? item.phone ?? '',
     email: item.contact?.email ?? item.email ?? '',

@@ -24,13 +24,11 @@ interface SearchResult {
 // Labels de tipo de utilizador (alinhados com UserRoleEnum do openapi-schema-1)
 const ROLE_LABEL: Record<string, string> = {
   tourist:        'Viajante',
-  local_resident: 'Morador Local',
   local_business: 'Negócio',
   curator:        'Curador',
   admin:          'Admin',
   // valores mapeados pelo frontend
   traveler:       'Viajante',
-  resident:       'Morador Local',
   business:       'Negócio',
 };
 
@@ -84,7 +82,10 @@ export default function SmartSearch({
           )
           .slice(0, 3)
           .forEach((user: any) => {
-            const rawRole: string = user.role ?? user.type ?? 'tourist';
+            // Não criar fallback - usar apenas se válido
+            const rawRole: string | undefined = user.role ?? user.type;
+            if (!rawRole) return; // Skip users sem role válido
+            
             searchResults.push({
               type: 'user',
               id: user.id,
@@ -146,21 +147,27 @@ export default function SmartSearch({
     if (result.type === 'location') {
       onLocalPress(result.data);
     } else if (result.type === 'user' && onAuthorPress) {
-      // Navegar para perfil público do utilizador
-      onAuthorPress({
-        id:     result.data.id,
-        name:   result.data.name,
-        avatar: result.data.avatar ?? undefined,
-        type:   result.data.role ?? result.data.type ?? 'tourist',
-      });
+      // Navegar para perfil público do utilizador - apenas se tipo válido
+      const userType = result.data.role ?? result.data.type;
+      if (userType) {
+        onAuthorPress({
+          id:     result.data.id,
+          name:   result.data.name,
+          avatar: result.data.avatar ?? undefined,
+          type:   userType,
+        });
+      }
     } else if (result.type === 'post' && result.data.author?.id && onAuthorPress) {
-      // Clicar num post abre o perfil do respectivo autor
-      onAuthorPress({
-        id:     result.data.author.id,
-        name:   result.data.author.name || 'Utilizador',
-        avatar: result.data.author.avatar ?? undefined,
-        type:   result.data.author.role ?? result.data.author.type ?? 'tourist',
-      });
+      // Clicar num post abre o perfil do respectivo autor - apenas se tipo válido
+      const authorType = result.data.author.role ?? result.data.author.type;
+      if (authorType) {
+        onAuthorPress({
+          id:     result.data.author.id,
+          name:   result.data.author.name || 'Utilizador',
+          avatar: result.data.author.avatar ?? undefined,
+          type:   authorType,
+        });
+      }
     }
   };
 

@@ -144,7 +144,6 @@ export const CATEGORY_LABELS: Record<string, string> = {
 export const PROFILE_ICONS: Record<string, React.FC<LucideProps>> = {
   traveler: Plane,
   guide:    Compass,
-  resident: Home,
   business: Store,
 };
 

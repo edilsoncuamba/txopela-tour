@@ -1,8 +1,9 @@
 ﻿import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTheme } from '@/context/ThemeContext';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
 import {
-  IconSearch, IconMapPin, IconChevronRight, IconStar, IconHeart,
+  IconSearch, IconMapPin, IconChevronRight, IconStar, IconBookmark,
   IconBell, IconChat, IconMap, IconMenu, IconUsers, IconPlus,
   CategoryIcon, CATEGORY_COLORS, CATEGORY_LABELS,
   STROKE,
@@ -54,6 +55,12 @@ const _cache: {
 export default function Home({
   onLocalPress, onNotifications, onChat, onMyProfile, onAuthorPress, onEditPost, onCulture, refreshKey, sidebarCollapsed }: HomeProps) {
   useScrollTop();
+  
+  // Registrar página Home no histórico de navegação
+  useRegisterPage('home', 'Início', { 
+    section: 'main',
+    refreshKey 
+  });
   const { user } = useAuth();
   const { isDark } = useTheme();
   const { isFavorite, toggleFavorite } = useFavorites();
@@ -66,7 +73,6 @@ export default function Home({
   const [selectedProvinciaFeed, setSelectedProvinciaFeed] = useState<string | null>(null);
   const [selectedService, setSelectedService] = useState<ServiceData | null>(null);
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
   const [showAllDiscoveries, setShowAllDiscoveries] = useState(false);
   const [showAllServices, setShowAllServices] = useState(false);
   const [showAllPosts, setShowAllPosts] = useState(false);
@@ -223,9 +229,17 @@ export default function Home({
           const validPlaces = filterValidPublications(places);
           console.log('[HOME] ✅ Locais válidos após validação:', validPlaces.length);
           
+          // ⚠️ IMPORTANTE: Mapear ANTES de guardar no cache
+          // Assim o cache já tem os dados normalizados (destaques parseados, etc)
+          const mappedPlaces = validPlaces
+            .map(item => mapValidLocal(item))
+            .filter((item): item is NonNullable<typeof item> => item !== null);
+          
+          console.log('[HOME] ✅ Locais mapeados com mapValidLocal:', mappedPlaces.length);
+          
           if (isMounted) {
-            _cache.discoveries = validPlaces;
-            setApiDiscoveries(validPlaces); // guardar todos — slice feito em render
+            _cache.discoveries = mappedPlaces; // ← Cache recebe dados já mapeados
+            setApiDiscoveries(mappedPlaces);   // ← Estado recebe dados já mapeados
             setIsLoadingDiscoveries(false);
           }
         } else {
@@ -303,16 +317,9 @@ export default function Home({
     fetchServices();
   }, [refreshKey]);
 
-  // Transform API data — mapeamento completo com validação rigorosa
-  const discoveries = apiDiscoveries
-    .map(item => {
-      const mapped = mapValidLocal(item);
-      if (!mapped) {
-        console.warn('[HOME] Local inválido após mapeamento:', item);
-      }
-      return mapped;
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null);
+  // Transform API data — dados JÁ mapeados quando salvos no cache
+  // Apenas atribuir, sem mapear novamente
+  const discoveries = apiDiscoveries;
 
   console.log('[HOME] Descobertas após mapeamento:', discoveries.length, discoveries);
 
@@ -325,18 +332,12 @@ export default function Home({
     .map(item => mapValidPost(item))
     .filter((item): item is NonNullable<typeof item> => item !== null);
 
-  // Filtra descobertas pela categoria activa E pela pesquisa em tempo real
+  // Filtra descobertas pela categoria activa
   const filteredDiscoveries = discoveries.filter(d => {
     const matchesCategory = !activeCategory ||
       d.tag.toLowerCase().includes(activeCategory.toLowerCase()) ||
       d.categoryKey?.toLowerCase() === activeCategory.toLowerCase();
-    const matchesSearch = !searchQuery.trim() ||
-      d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      d.desc?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      d.tag?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      d.provincia?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      d.distrito?.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCategory && matchesSearch;
+    return matchesCategory;
   });
   
   console.log('[HOME] Descobertas filtradas por categoria:', {
@@ -444,7 +445,7 @@ export default function Home({
             id:     raw.author?.id     || '',
             name:   raw.author?.name   || 'Utilizador',
             avatar: raw.author?.avatar,
-            type:   raw.author?.type   || 'traveler',
+            type:   raw.author?.type || raw.author?.role, // Não usar fallback
           },
           title:          raw.title    || '',
           category:       raw.category || '',
@@ -478,7 +479,11 @@ export default function Home({
         }}
         onAuthorPress={(a) => {
           setSelectedPost(null);
-          onAuthorPress?.({ id: a.id, name: a.name, avatar: a.avatar, type: a.type || 'traveler' });
+          // Só navegar se tiver tipo válido
+          const userType = a.role || a.type;
+          if (userType) {
+            onAuthorPress?.({ id: a.id, name: a.name, avatar: a.avatar, type: userType });
+          }
         }}
       />
     );
@@ -519,80 +524,6 @@ export default function Home({
 
   return (
     <div className="min-h-screen pb-24 md:pb-0 overflow-x-hidden" style={{ background: isDark ? '#0F1117' : '#F5F5F0', fontFamily: 'Nunito, sans-serif' }}>
-
-      {/* ── HERO ──────────────────────────────────────────────────────────── */}
-      <div className="relative">
-        {/* Hero image — altura responsiva */}
-        <div className="relative overflow-hidden" style={{ height: 'clamp(68px, 14vw, 96px)' }}>
-          <img
-            src="/images/splash-bg.jpg"
-            alt="Inhambane"
-            className="w-full h-full object-cover object-top"
-          />
-          <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(0,80,160,0.65) 0%, rgba(0,80,160,0.25) 60%, rgba(0,0,0,0.05) 100%)' }} />
-
-          {/* Título à esquerda */}
-          <div className="absolute inset-0 flex items-center px-5" style={{ paddingTop: 8, paddingBottom: 24 }}>
-            <h1
-              className="text-xl text-white leading-none"
-              style={{ fontFamily: 'Pacifico, cursive', textShadow: '0 2px 8px rgba(0,0,0,0.3)' }}
-            >
-              Txopela Tour
-            </h1>
-          </div>
-        </div>
-
-        {/* Search bar — posição relativa para evitar valores absolutos frágeis */}
-        <div className="px-4 -mt-5 relative z-10">
-          <form onSubmit={e => { e.preventDefault(); if (searchQuery.trim()) { onChat(searchQuery); setSearchQuery(''); } }}
-            className="flex items-center rounded-2xl shadow-lg px-4 py-3 gap-2"
-            style={{ background: isDark ? '#1A1D27' : '#ffffff', border: isDark ? '1px solid rgba(255,255,255,0.08)' : 'none' }}>
-            <IconSearch size={17} className="text-gray-400 flex-shrink-0" />
-            <input
-              type="text"
-              placeholder="Que experiência procuras?"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="flex-1 text-sm text-gray-500 placeholder:text-gray-400 bg-transparent focus:outline-none min-w-0"
-              style={{ fontFamily: 'Nunito, sans-serif' }}
-            />
-            {searchQuery.trim() ? (
-              <motion.button
-                type="submit"
-                initial={{ scale: 0, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0, opacity: 0 }}
-                whileTap={{ scale: 0.9 }}
-                className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0"
-                style={{ background: '#7B5EA7' }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                </svg>
-              </motion.button>
-            ) : (
-              <motion.button
-                type="button"
-                onClick={() => onChat()}
-                animate={{ y: [0, -4, 0] }}
-                transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-                whileTap={{ scale: 0.9 }}
-                className="flex items-center gap-1 flex-shrink-0 px-2 py-1 rounded-full"
-                style={{ background: 'rgba(123,94,167,0.10)' }}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7B5EA7" strokeWidth="2">
-                  <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/>
-                </svg>
-                <span className="text-xs font-bold text-[#7B5EA7]">IA</span>
-              </motion.button>
-            )}
-          </form>
-        </div>
-      </div>
-
-      {/* Spacer compacto */}
-      <div style={{ height: 8 }} />
-
 
       {/* ── DESCOBERTAS ───────────────────────────────────────────────────── */}
       <div className="pt-5 pb-2" style={{ background: isDark ? '#0F1117' : '#F5F5F0' }}>
@@ -644,7 +575,7 @@ export default function Home({
                 whileTap={{ scale: 0.97 }}
                 onClick={() => setSelectedDestination(item)}
                 className="flex-shrink-0 rounded-2xl overflow-hidden relative cursor-pointer"
-                style={{ width: 'clamp(160px, 44vw, 220px)', height: 'clamp(230px, 60vw, 290px)' }}
+                style={{ width: 'clamp(200px, 22vw, 280px)', height: 'clamp(230px, 60vw, 290px)' }}
               >
                 {item.image
                   ? <img src={item.image} alt={item.name} className="absolute inset-0 w-full h-full object-cover"
@@ -666,9 +597,9 @@ export default function Home({
                     className="w-8 h-8 rounded-full flex items-center justify-center"
                     style={{ background: 'rgba(255,255,255,0.25)', backdropFilter: 'blur(4px)' }}
                   >
-                    <IconHeart
+                    <IconBookmark
                       size={15}
-                      className={isFavorite(item.id) ? 'text-[#0077B6]' : 'text-white'}
+                      className={isFavorite(item.id) ? 'text-[#1B5E3B]' : 'text-white'}
                       fill={isFavorite(item.id) ? 'currentColor' : 'none'}
                     />
                   </button>
@@ -711,14 +642,12 @@ export default function Home({
                 style={{ background: isDark ? '#1A1D27' : '#F3F4F6' }}>
                 <CategoryIcon id={activeCategory || 'outro'} size={32} color="#D1D5DB" />
                 <p className="text-sm font-bold text-center px-4" style={{ color: '#9CA3AF' }}>
-                  {searchQuery.trim()
-                    ? `Nenhum resultado para "${searchQuery}"`
-                    : activeCategory
-                      ? 'Sem descobertas nesta categoria'
-                      : 'Nenhum lugar encontrado'}
+                  {activeCategory
+                    ? 'Sem descobertas nesta categoria'
+                    : 'Nenhum lugar encontrado'}
                 </p>
-                {(activeCategory || searchQuery.trim()) && (
-                  <button onClick={() => { setActiveCategory(null); setSearchQuery(''); }}
+                {activeCategory && (
+                  <button onClick={() => setActiveCategory(null)}
                     className="text-xs font-bold" style={{ color: '#1B5E3B' }}>
                     Ver todos
                   </button>
@@ -926,7 +855,7 @@ export default function Home({
                     contributor: svc.contributor,
                   })}
                   className="flex-shrink-0 rounded-2xl overflow-hidden relative cursor-pointer"
-                  style={{ width: 'clamp(160px, 44vw, 220px)', height: 'clamp(230px, 60vw, 290px)' }}
+                  style={{ width: 'clamp(180px, 18vw, 240px)', height: 'clamp(230px, 60vw, 290px)' }}
                 >
                   {svc.image
                     ? <img src={svc.image} alt={svc.name} className="absolute inset-0 w-full h-full object-cover"
@@ -948,9 +877,9 @@ export default function Home({
                       className="w-8 h-8 rounded-full flex items-center justify-center"
                       style={{ background: 'rgba(255,255,255,0.25)', backdropFilter: 'blur(4px)' }}
                     >
-                      <IconHeart
+                      <IconBookmark
                         size={15}
-                        className={isFavorite(svc.id) ? 'text-[#0077B6]' : 'text-white'}
+                        className={isFavorite(svc.id) ? 'text-[#1B5E3B]' : 'text-white'}
                         fill={isFavorite(svc.id) ? 'currentColor' : 'none'}
                       />
                     </button>
@@ -1001,7 +930,7 @@ export default function Home({
             id:     p.author?.id     ?? '',
             name:   p.author?.name   ?? 'Utilizador',
             avatar: p.author?.avatar,
-            type:   (p.author as any)?.type ?? (p.author as any)?.role ?? 'traveler',
+            type:   (p.author as any)?.type ?? (p.author as any)?.role, // Não usar fallback
             role:   (p.author as any)?.role,
           },
           title:          p.title          ?? '',

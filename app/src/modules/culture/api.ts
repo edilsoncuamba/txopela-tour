@@ -15,7 +15,9 @@ export const cultureApi = {
 
   /** Lista de províncias com contagem de patrimónios */
   getProvinces: async (): Promise<ApiResponse<ProvinceListResponse>> => {
+    console.time('cultureApi.getProvinces');
     const provinces = getProvinces();
+    console.timeEnd('cultureApi.getProvinces');
     return ok({ success: true, data: { provinces } });
   },
 
@@ -29,19 +31,38 @@ export const cultureApi = {
     page?: number;
     limit?: number;
   }): Promise<ApiResponse<CulturalHeritageListResponse>> => {
-    const limit = params?.limit ?? 20;
-    const page  = params?.page  ?? 1;
-
-    const all     = getHeritage(params);
-    const total   = all.length;
-    const start   = (page - 1) * limit;
-    const heritage = all.slice(start, start + limit);
-
+    console.time('cultureApi.getHeritageList');
+    console.log('getHeritageList params:', params);
+    // CORREÇÃO: Remover limite padrão artificial de 20
+    // Se limit não for especificado, devolver TODOS os resultados
+    const all = getHeritage(params);
+    const total = all.length;
+    console.log('Total heritage items found:', total);
+    
+    // Se limit for especificado, aplicar paginação
+    if (params?.limit !== undefined) {
+      const limit = params.limit;
+      const page = params.page ?? 1;
+      const start = (page - 1) * limit;
+      const heritage = all.slice(start, start + limit);
+      
+      console.timeEnd('cultureApi.getHeritageList');
+      return ok({
+        success: true,
+        data: {
+          heritage,
+          pagination: { page, limit, total, hasNext: start + limit < total },
+        },
+      });
+    }
+    
+    // Sem limit especificado → devolver TUDO
+    console.timeEnd('cultureApi.getHeritageList');
     return ok({
       success: true,
       data: {
-        heritage,
-        pagination: { page, limit, total, hasNext: start + limit < total },
+        heritage: all,
+        pagination: { page: 1, limit: total, total, hasNext: false },
       },
     });
   },

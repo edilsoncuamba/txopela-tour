@@ -3,12 +3,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Heart, Send, Reply, X, Loader2, MoreVertical, Flag } from 'lucide-react';
 import { postsApi, commentsApi } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
+import { useAuthPrompt } from '@/context/AuthPromptContext';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 interface CommentAuthor {
   id: string;
   name: string;
   avatar?: string;
+  type?: string;   // type simplificado derivado do role
   role?: string;   // role raw da API — usado para determinar o tipo de perfil
 }
 
@@ -69,11 +71,13 @@ function CommentCard({
 
   const handleAuthorPress = () => {
     if (!comment.author.id || !onAuthorPress) return;
+    const userType = comment.author.role || comment.author.type;
+    if (!userType) return;
     onAuthorPress({
       id:     comment.author.id,
       name:   comment.author.name,
       avatar: comment.author.avatar,
-      type:   comment.author.role ?? 'traveler',
+      type:   userType,
     });
   };
 
@@ -130,16 +134,17 @@ function CommentCard({
             <motion.button
               whileTap={{ scale: 0.95 }}
               onClick={() => onLike(comment.id, isReply, undefined, comment.hasLiked)}
-              disabled={!currentUserId}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg transition-colors"
               style={{
                 background: comment.hasLiked ? '#FEF2F2' : '#F5F5F5',
                 color: comment.hasLiked ? '#EF4444' : '#9E9E9E',
               }}
+              aria-label={comment.hasLiked ? 'Remover like' : 'Gostar deste comentário'}
             >
               <Heart
                 size={14}
-                fill={comment.hasLiked ? 'currentColor' : 'none'}
+                fill={comment.hasLiked ? '#EF4444' : 'none'}
+                stroke={comment.hasLiked ? '#EF4444' : 'currentColor'}
                 strokeWidth={2}
               />
               {comment.likesCount > 0 && (
@@ -152,7 +157,6 @@ function CommentCard({
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 onClick={() => onReply(comment.id, comment.author.name)}
-                disabled={!currentUserId}
                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg transition-colors"
                 style={{ background: '#F5F5F5', color: '#9E9E9E' }}
               >
@@ -223,6 +227,7 @@ function CommentCard({
 // ── Componente principal ──────────────────────────────────────────────────────
 export default function Comments({ postId, commentsCount: initialCount, hideHeader = false, requestInput = 0, onAuthorPress }: CommentsProps) {
   const { user } = useAuth();
+  const { requireAuth } = useAuthPrompt();
   const [comments,       setComments]       = useState<CommentData[]>([]);
   const [isLoading,      setIsLoading]      = useState(true);
   const [isLoadingMore,  setIsLoadingMore]  = useState(false);
@@ -275,7 +280,10 @@ export default function Comments({ postId, commentsCount: initialCount, hideHead
   // ── POST /api/posts/{id}/comments/ ─────────────────────────────────────────
   const handleSubmit = async () => {
     if (!newComment.trim() || isSubmitting) return;
-    if (!user) { setError('Tens de fazer login para comentar'); return; }
+    if (!user) {
+      requireAuth('Inicia sessão para publicar um comentário.');
+      return;
+    }
 
     setIsSubmitting(true);
     setError(null);
@@ -320,6 +328,10 @@ export default function Comments({ postId, commentsCount: initialCount, hideHead
     parentId?: string,
     currentlyLiked?: boolean,
   ) => {
+    if (!user) {
+      requireAuth('Inicia sessão para gostar de um comentário.');
+      return;
+    }
     const applyUpdate = (c: CommentData): CommentData =>
       c.id === commentId
         ? { ...c, hasLiked: !currentlyLiked, likesCount: currentlyLiked ? Math.max(0, c.likesCount - 1) : c.likesCount + 1 }
@@ -380,11 +392,14 @@ export default function Comments({ postId, commentsCount: initialCount, hideHead
             </span>
           )}
         </h2>
-        {user && !showInput && (
+        {!showInput && (
           <motion.button
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            onClick={() => setShowInput(true)}
+            onClick={() => {
+              if (!user) { requireAuth('Inicia sessão para comentar.'); return; }
+              setShowInput(true);
+            }}
             className="px-4 py-2 rounded-xl text-sm font-bold text-white"
             style={{ background: '#1B5E3B' }}
           >
@@ -516,7 +531,10 @@ export default function Comments({ postId, commentsCount: initialCount, hideHead
               comment={comment}
               currentUserId={user?.id}
               onLike={handleLike}
-              onReply={(id, name) => { setReplyTo({ id, name }); setShowInput(true); }}
+              onReply={(id, name) => {
+                if (!user) { requireAuth('Inicia sessão para responder a comentários.'); return; }
+                setReplyTo({ id, name }); setShowInput(true);
+              }}
               onAuthorPress={onAuthorPress}
             />
           ))}

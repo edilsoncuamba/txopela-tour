@@ -14,13 +14,19 @@
  *   Mobile  → coluna única
  */
 
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
+import { useAuthPrompt } from '@/context/AuthPromptContext';
+import { usePosts } from '@/context/PostsContext';
+import { useFavorites } from '@/context/FavoritesContext';
 import { postsApi } from '@/services/api';
 import { PLACEHOLDER_IMAGE } from '@/utils/dataValidation';
 import { IconMapPin, IconPlus, IconUsers } from '@/components/icons';
+import { Heart, Bookmark } from 'lucide-react';
+import Comments from '@/components/Comments';
 
 /* ─── paleta ─────────────────────────────────────────────────────────────── */
 
@@ -145,7 +151,7 @@ function timeAgo(iso: string): string {
 
 export interface FeedPost {
   id: string;
-  /** type: valor mapeado pelo frontend ('traveler'|'guide'|'business'|'resident')
+  /** type: valor mapeado pelo frontend ('traveler'|'guide'|'business')
    *  role: valor raw da API ('tourist'|'local_resident'|'local_business'|'guide'|'curator'|'admin')
    *  PublicProfile aceita ambos — passar os dois garante a configuração correcta dos separadores. */
   author: { id: string; name: string; avatar?: string; type?: string; role?: string };
@@ -229,6 +235,7 @@ function InlineComment({ postId, commentsCount, onOpenComments, isDark }: {
   postId: string; commentsCount: number; onOpenComments: () => void; isDark: boolean;
 }) {
   const { user } = useAuth();
+  const { requireAuth } = useAuthPrompt();
   const [text,       setText]       = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [lastCmt,    setLastCmt]    = useState<{ author: string; content: string } | null>(null);
@@ -242,6 +249,8 @@ function InlineComment({ postId, commentsCount, onOpenComments, isDark }: {
   const submit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim() || submitting) return;
+    // Verificação de autenticação ANTES de qualquer alteração de estado ou chamada API
+    if (!requireAuth('Inicia sessão para comentar nesta publicação.')) return;
     const content = text.trim();
     setText(''); setSubmitting(true);
     try {
@@ -250,7 +259,7 @@ function InlineComment({ postId, commentsCount, onOpenComments, isDark }: {
       setCount(c => c + 1);
     } catch { /* silent */ }
     finally { setSubmitting(false); }
-  }, [text, postId, user, submitting]);
+  }, [text, postId, user, submitting, requireAuth]);
 
   return (
     <div style={{ borderTop: `1px solid ${border}` }}>
@@ -285,7 +294,8 @@ function InlineComment({ postId, commentsCount, onOpenComments, isDark }: {
           <input type="text" value={text} onChange={e => setText(e.target.value)}
             placeholder="Escreva um comentário..."
             className="flex-1 bg-transparent text-[12px] focus:outline-none"
-            style={{ color: textCol, fontFamily: 'Nunito, sans-serif' }} />
+            style={{ color: textCol, fontFamily: 'Nunito, sans-serif' }}
+            onFocus={() => { if (!user) requireAuth('Inicia sessão para comentar nesta publicação.'); }} />
           {text.trim() && (
             <button type="submit" disabled={submitting} className="flex-shrink-0">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={GREEN}
@@ -301,21 +311,217 @@ function InlineComment({ postId, commentsCount, onOpenComments, isDark }: {
   );
 }
 
+/* ─── CommentsDrawer — painel inline, confinado à section do feed ─────────── */
+
+function CommentsDrawer({
+  postId, commentsCount, onClose, isDark, feedRect, feedRef,
+}: {
+  postId: string;
+  commentsCount: number;
+  onClose: () => void;
+  isDark: boolean;
+  feedRect: { left: number; right: number } | null;
+  feedRef: React.RefObject<HTMLDivElement>;
+}) {
+  const bg      = isDark ? '#1A1D27' : '#ffffff';
+  const handle  = isDark ? 'rgba(255,255,255,0.15)' : '#D1D5DB';
+  const txtM    = isDark ? '#F0F4FF' : '#111827';
+  const overlay = isDark ? 'rgba(0,0,0,0.60)' : 'rgba(0,0,0,0.38)';
+
+  /* ── Bloquear scroll enquanto o drawer está aberto ──────────────────────
+   * Contentores com scroll próprio no Home:
+   *   Mobile  → body (scroll único) — position:fixed + top:-scrollY
+   *   Desktop → 5 contentores independentes:
+   *     1. motion.main            → querySelector('main')        overflow-y-auto
+   *     2. Feed DIV 2             → feedRef (passado como prop)   lg:overflow-y-auto
+   *     3. Sidebar sticky         → .max-w-5xl .grid > div:last-child  overflowY:auto
+   *     4. Descobertas scroll     → .discoveries-scroll          overflow-x-auto
+   *     5. Serviços scroll        → .services-scroll             overflow-x-auto
+   *
+   * Estratégia:
+   *   - Guardar o valor original de overflow de cada contentor
+   *   - Aplicar 'hidden' em todos
+   *   - Restaurar exactamente no cleanup (mesmo que o componente desmonte)
+   *   - touch-action:none no body previne scroll táctil em iOS/Android
+   * ─────────────────────────────────────────────────────────────────────── */
+  useEffect(() => {
+    const isMobile = window.innerWidth < 768;
+
+    if (isMobile) {
+      /* Mobile — único scroll container é o body/window */
+      const y = window.scrollY;
+      document.body.style.position   = 'fixed';
+      document.body.style.top        = `-${y}px`;
+      document.body.style.width      = '100%';
+      document.body.style.overflow   = 'hidden';
+      document.body.style.touchAction = 'none';
+      return () => {
+        document.body.style.position    = '';
+        document.body.style.top         = '';
+        document.body.style.width       = '';
+        document.body.style.overflow    = '';
+        document.body.style.touchAction = '';
+        window.scrollTo({ top: y, behavior: 'instant' });
+      };
+    }
+
+    /* Desktop — bloquear cada contentor individualmente */
+    type Saved = { el: HTMLElement; overflowY: string; overflowX: string; touchAction: string };
+    const saved: Saved[] = [];
+
+    const lock = (el: HTMLElement | null) => {
+      if (!el) return;
+      saved.push({
+        el,
+        overflowY:   el.style.overflowY,
+        overflowX:   el.style.overflowX,
+        touchAction: el.style.touchAction,
+      });
+      el.style.overflowY   = 'hidden';
+      el.style.overflowX   = 'hidden';
+      el.style.touchAction = 'none';
+    };
+
+    /* 1. motion.main — scroll principal da página */
+    const main = document.querySelector('main') as HTMLElement | null;
+    const mainScrollY = main?.scrollTop ?? 0;
+    lock(main);
+
+    /* 2. Feed DIV 2 — scroll independente no desktop (passado via feedRef no pai) */
+    lock(feedRef?.current ?? null);
+
+    /* 3. Sidebar sticky — coluna direita do grid */
+    lock(document.querySelector('.max-w-5xl .grid > div:last-child') as HTMLElement | null);
+
+    /* 4. Descobertas — scroll horizontal */
+    lock(document.querySelector('.discoveries-scroll') as HTMLElement | null);
+
+    /* 5. Serviços — scroll horizontal */
+    lock(document.querySelector('.services-scroll') as HTMLElement | null);
+
+    return () => {
+      saved.forEach(({ el, overflowY, overflowX, touchAction }) => {
+        el.style.overflowY   = overflowY;
+        el.style.overflowX   = overflowX;
+        el.style.touchAction = touchAction;
+      });
+      if (main) main.scrollTop = mainScrollY;
+    };
+  }, [feedRef]);
+
+  /* ── Fechar com Escape ───────────────────────────────────────────────── */
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onClose]);
+
+  /*
+   * Posicionamento:
+   *   Mobile  → left:0 right:0 (largura total)
+   *   Desktop → left/right medidos do feedRef (getBoundingClientRect),
+   *             ficando confinado entre a sidebar e a coluna de categorias.
+   */
+  const isMobile   = typeof window !== 'undefined' && window.innerWidth < 768;
+  const panelLeft  = (!isMobile && feedRect) ? feedRect.left      : 0;
+  const panelRight = (!isMobile && feedRect) ? feedRect.right - 16 : 0;
+
+  const panelStyle: React.CSSProperties = {
+    position:         'fixed',
+    left:             panelLeft,
+    right:            panelRight,
+    bottom:           0,
+    zIndex:           999,
+    display:          'flex',
+    flexDirection:    'column',
+    background:       bg,
+    borderRadius:     '20px 20px 0 0',
+    maxHeight:        '72dvh',
+    boxShadow:        '0 -4px 32px rgba(0,0,0,0.22)',
+    paddingBottom:    'env(safe-area-inset-bottom, 0px)',
+    overscrollBehavior: 'contain',  /* impede que o scroll vaze para o Home */
+  };
+
+  const overlayStyle: React.CSSProperties = {
+    position:   'fixed',
+    top:        0,
+    left:       panelLeft,
+    right:      panelRight,
+    bottom:     0,
+    zIndex:     998,
+    background: overlay,
+  };
+
+  const portal = (
+    <AnimatePresence>
+      <motion.div
+        key="drawer"
+        style={panelStyle}
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', damping: 32, stiffness: 340 }}
+      >
+        {/* Cabeçalho — sempre visível */}
+        <div
+          className="flex items-center justify-between px-4 py-2 flex-shrink-0"
+          style={{ borderBottom: `1px solid ${isDark ? 'rgba(255,255,255,0.07)' : '#F0F0F0'}` }}
+        >
+          <span className="text-[15px] font-extrabold" style={{ color: txtM }}>Comentários</span>
+          <button
+            onClick={onClose}
+            className="w-8 h-8 rounded-full flex items-center justify-center"
+            style={{ background: isDark ? 'rgba(255,255,255,0.08)' : '#F3F4F6' }}
+            aria-label="Fechar comentários"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+              stroke={isDark ? '#8899BB' : '#6B7280'} strokeWidth="2.5"
+              strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Lista de comentários — scroll independente, contido no painel */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-3"
+          style={{ overscrollBehavior: 'contain' }}>
+          <Comments postId={postId} commentsCount={commentsCount} hideHeader />
+        </div>
+      </motion.div>
+    </AnimatePresence>
+  );
+
+  return createPortal(portal, document.body);
+}
+
 /* ─── PostCard ───────────────────────────────────────────────────────────── */
 
-function PostCard({ post, index, onOpenPost, onAuthorPress, isDark }: {
+function PostCard({ post, index, onOpenPost, onOpenComments, onAuthorPress, isDark }: {
   post: FeedPost; index: number;
   onOpenPost: (p: FeedPost) => void;
+  onOpenComments: (postId: string, commentsCount: number) => void;
   onAuthorPress?: (a: { id: string; name: string; avatar?: string; type: string }) => void;
   isDark: boolean;
 }) {
-  const [liked,    setLiked]    = useState(post.is_liked);
-  const [likes,    setLikes]    = useState(post.likes_count);
-  const [saved,    setSaved]    = useState(post.is_saved);
+  const { user } = useAuth();
+  const { requireAuth } = useAuthPrompt();
+  
+  // ── Fonte de verdade partilhada ──────────────────────────────────────────
+  // Likes → PostsContext (sincroniza com PostDetail e AllPosts)
+  // Favoritos → FavoritesContext (sincroniza com PostDetail, AllPosts, Locais, Serviços)
+  const { getLike, toggleLike, isToggling } = usePosts();
+  const { isFavorite, toggleFavorite } = useFavorites();
+  
   const [likeAnim, setLikeAnim] = useState(false);
   const [dtAnim,   setDtAnim]   = useState(false);
   const [expanded, setExpanded] = useState(false);
   const lastTapRef = useRef(0);
+  
+  // Estado local sincronizado com contexts
+  const liked = getLike(post.id).isLiked;
+  const likes = getLike(post.id).likesCount;
+  const saved = isFavorite(post.id);
 
   const cat      = CAT_META[post.badgeKey] ?? CAT_META.other;
   const cover    = post.images?.[0] ?? post.image ?? PLACEHOLDER_IMAGE;
@@ -332,11 +538,11 @@ function PostCard({ post, index, onOpenPost, onAuthorPress, isDark }: {
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const was = liked;
-    setLiked(!was); setLikes(n => n + (was ? -1 : 1));
-    setLikeAnim(true); setTimeout(() => setLikeAnim(false), 600);
-    try { if (was) await postsApi.unlike(post.id); else await postsApi.like(post.id); }
-    catch { setLiked(was); setLikes(n => n + (was ? 1 : -1)); }
+    // Verificação de autenticação ANTES de qualquer alteração de estado ou chamada API
+    if (!requireAuth('Inicia sessão para gostar desta publicação e interagir com a comunidade.')) return;
+    setLikeAnim(true); 
+    setTimeout(() => setLikeAnim(false), 600);
+    await toggleLike(post.id);
   };
 
   /* double-tap → like */
@@ -344,9 +550,13 @@ function PostCard({ post, index, onOpenPost, onAuthorPress, isDark }: {
     e.stopPropagation();
     const now = Date.now();
     if (now - lastTapRef.current < 380) {
+      // Double-tap: verificar auth ANTES de qualquer alteração de estado
+      if (!requireAuth('Inicia sessão para gostar desta publicação e interagir com a comunidade.')) {
+        lastTapRef.current = now;
+        return;
+      }
       if (!liked) {
-        setLiked(true); setLikes(n => n + 1);
-        postsApi.like(post.id).catch(() => { setLiked(false); setLikes(n => n - 1); });
+        toggleLike(post.id);
       }
       setDtAnim(true); setTimeout(() => setDtAnim(false), 900);
     } else {
@@ -358,9 +568,18 @@ function PostCard({ post, index, onOpenPost, onAuthorPress, isDark }: {
 
   const handleSave = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const was = saved; setSaved(!was);
-    try { if (was) await postsApi.unsave(post.id); else await postsApi.save(post.id); }
-    catch { setSaved(was); }
+    // Verificação de autenticação ANTES de qualquer alteração de estado ou chamada API
+    if (!requireAuth('Inicia sessão para guardar esta publicação nos favoritos.')) return;
+    await toggleFavorite({
+      id:    post.id,
+      type:  'post',
+      name:  post.title || post.description?.slice(0, 60) || 'Publicação',
+      image: post.images?.[0] || post.image || PLACEHOLDER_IMAGE,
+      tag:   CAT_META[post.badgeKey]?.label || '',
+      provincia: post.province || '',
+      categoryKey: 'post',
+      raw: post,
+    });
   };
 
   const handleShare = (e: React.MouseEvent) => {
@@ -381,7 +600,13 @@ function PostCard({ post, index, onOpenPost, onAuthorPress, isDark }: {
       {/* HEADER */}
       <div className="flex items-center gap-3 px-4 pt-4 pb-3">
         <button className="relative flex-shrink-0"
-          onClick={e => { e.stopPropagation(); onAuthorPress?.({ id: post.author.id, name: post.author.name, avatar: post.author.avatar, type: post.author.type ?? post.author.role ?? 'traveler' }); }}>
+          onClick={e => { 
+            e.stopPropagation(); 
+            const authorType = post.author.role ?? post.author.type;
+            if (authorType) {
+              onAuthorPress?.({ id: post.author.id, name: post.author.name, avatar: post.author.avatar, type: authorType });
+            }
+          }}>
           {post.author.avatar ? (
             <img src={post.author.avatar} alt={post.author.name}
               className="w-10 h-10 rounded-full object-cover"
@@ -399,7 +624,13 @@ function PostCard({ post, index, onOpenPost, onAuthorPress, isDark }: {
 
         <div className="flex-1 min-w-0">
           <button className="text-left w-full"
-            onClick={e => { e.stopPropagation(); onAuthorPress?.({ id: post.author.id, name: post.author.name, avatar: post.author.avatar, type: post.author.type ?? post.author.role ?? 'traveler' }); }}>
+            onClick={e => { 
+              e.stopPropagation(); 
+              const authorType = post.author.role ?? post.author.type;
+              if (authorType) {
+                onAuthorPress?.({ id: post.author.id, name: post.author.name, avatar: post.author.avatar, type: authorType });
+              }
+            }}>
             <p className="text-[13.5px] font-extrabold leading-none truncate" style={{ color: txtM }}>
               {post.author.name ?? 'Utilizador'}
             </p>
@@ -504,13 +735,13 @@ function PostCard({ post, index, onOpenPost, onAuthorPress, isDark }: {
               <motion.div className="absolute inset-0 flex items-center justify-center pointer-events-none"
                 initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1.15, opacity: 1 }}
                 exit={{ scale: 1.6, opacity: 0 }} transition={{ duration: 0.52, ease: 'backOut' }}>
-                <svg width="90" height="90" viewBox="0 0 24 24"
-                  fill="#0EA5E9" stroke="#0EA5E9"
-                  strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
-                  style={{ filter: 'drop-shadow(0 4px 16px rgba(14,165,233,0.55))' }}>
-                  <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/>
-                  <path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" fill="#0EA5E9"/>
-                </svg>
+                <Heart 
+                  size={90} 
+                  fill="#EF4444" 
+                  stroke="#EF4444" 
+                  strokeWidth={1.5}
+                  style={{ filter: 'drop-shadow(0 4px 16px rgba(239,68,68,0.55))' }}
+                />
               </motion.div>
             )}
           </AnimatePresence>
@@ -521,23 +752,32 @@ function PostCard({ post, index, onOpenPost, onAuthorPress, isDark }: {
       <div className="flex items-center justify-between px-4 py-3"
         style={{ borderTop: hasImg ? `1px solid ${bdr}` : undefined }}>
         <div className="flex items-center gap-5">
-          {/* Like */}
-          <button onClick={handleLike} className="flex items-center gap-1.5">
+          {/* Like — CORAÇÃO VERMELHO */}
+          <button 
+            onClick={handleLike} 
+            disabled={isToggling(post.id)}
+            className="flex items-center gap-1.5"
+            aria-label={liked ? 'Remover like' : 'Gostar desta publicação'}
+          >
             <motion.div animate={likeAnim ? { scale: [1, 1.5, 0.85, 1.1, 1] } : {}} transition={{ duration: 0.5 }}>
-              <svg width="22" height="22" viewBox="0 0 24 24"
-                fill={liked ? '#0EA5E9' : 'none'} stroke={liked ? '#0EA5E9' : act}
-                strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/>
-                <path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/>
-              </svg>
+              <Heart
+                size={22}
+                fill={liked ? '#EF4444' : 'none'}
+                stroke={liked ? '#EF4444' : act}
+                strokeWidth={2}
+              />
             </motion.div>
-            <span className="text-[13px] font-bold" style={{ color: liked ? '#0EA5E9' : act }}>
+            <span className="text-[13px] font-bold" style={{ color: liked ? '#EF4444' : act }}>
               {likes > 0 ? likes : 'Gostar'}
             </span>
           </button>
 
           {/* Comentar */}
-          <button onClick={() => onOpenPost(post)} className="flex items-center gap-1.5">
+          <button onClick={() => {
+            if (!requireAuth('Inicia sessão para comentar nesta publicação.')) return;
+            onOpenComments(post.id, post.comments_count);
+          }} className="flex items-center gap-1.5"
+            aria-label="Comentar nesta publicação">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={act}
               strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
@@ -547,34 +787,40 @@ function PostCard({ post, index, onOpenPost, onAuthorPress, isDark }: {
             </span>
           </button>
 
-          {/* Partilhar */}
-          <button onClick={handleShare} className="flex items-center gap-1.5">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={act}
-              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="22" y1="2" x2="11" y2="13"/>
-              <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-            </svg>
-            <span className="text-[13px] font-bold" style={{ color: act }}>
-              {post.shares_count > 0 ? post.shares_count : 'Partilhar'}
-            </span>
-          </button>
         </div>
 
-        {/* Guardar */}
-        <button onClick={handleSave}>
-          <motion.div animate={saved ? { scale: [1, 1.3, 1] } : {}} transition={{ duration: 0.3 }}>
-            <svg width="22" height="22" viewBox="0 0 24 24"
-              fill={saved ? '#0077B6' : 'none'} stroke={saved ? '#0077B6' : act}
+        {/* Guardar + Partilhar — alinhados à direita */}
+        <div className="flex items-center gap-3">
+          {/* Guardar — BOOKMARK */}
+          <button 
+            onClick={handleSave}
+            aria-label={saved ? 'Remover dos favoritos' : 'Guardar nos favoritos'}
+          >
+            <Bookmark
+              size={22}
+              fill={saved ? GREEN : 'none'}
+              stroke={saved ? GREEN : act}
+              strokeWidth={2}
+            />
+          </button>
+
+          {/* Partilhar */}
+          <button onClick={handleShare} aria-label="Partilhar publicação">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={act}
               strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+              <circle cx="18" cy="5" r="3"/>
+              <circle cx="6" cy="12" r="3"/>
+              <circle cx="18" cy="19" r="3"/>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
             </svg>
-          </motion.div>
-        </button>
+          </button>
+        </div>
       </div>
 
       {/* COMENTÁRIO INLINE */}
       <InlineComment postId={post.id} commentsCount={post.comments_count}
-        onOpenComments={() => onOpenPost(post)} isDark={isDark} />
+        onOpenComments={() => onOpenComments(post.id, post.comments_count)} isDark={isDark} />
     </motion.article>
   );
 }
@@ -684,12 +930,12 @@ function Sidebar({ posts, isLoading, onOpenPost, onCreatePost, onFilterCategory,
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className="text-[11px]" style={{ color: txtS }}>{timeAgo(post.created_at)}</span>
                       <span className="flex items-center gap-0.5 text-[11px]" style={{ color: txtS }}>
-                        <svg width="10" height="10" viewBox="0 0 24 24"
-                          fill="#0EA5E9" stroke="#0EA5E9" strokeWidth="2"
-                          strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/>
-                          <path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" fill="#0EA5E9"/>
-                        </svg>
+                        <Heart 
+                          size={10} 
+                          fill="#EF4444" 
+                          stroke="#EF4444" 
+                          strokeWidth={2}
+                        />
                         {post.likes_count}
                       </span>
                     </div>
@@ -711,6 +957,30 @@ export default function CommunityFeed({
 }: CommunityFeedProps) {
   const { isDark } = useTheme();
   const [activeCat, setActiveCat] = useState('');
+  const [drawer, setDrawer] = useState<{ postId: string; commentsCount: number } | null>(null);
+
+  // ref na coluna do feed — usado para medir left/right reais e passar ao drawer
+  const feedRef = useRef<HTMLDivElement>(null);
+  const [feedRect, setFeedRect] = useState<{ left: number; right: number } | null>(null);
+
+  // Mede o rect do feed sempre que o drawer abre ou a janela é redimensionada
+  useEffect(() => {
+    if (!drawer) { setFeedRect(null); return; }
+    const measure = () => {
+      if (!feedRef.current) return;
+      const r = feedRef.current.getBoundingClientRect();
+      setFeedRect({ left: r.left, right: window.innerWidth - r.right });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [drawer]);
+
+  const openComments = useCallback((postId: string, commentsCount: number) => {
+    setDrawer({ postId, commentsCount });
+  }, []);
+
+  const closeComments = useCallback(() => setDrawer(null), []);
 
   const bg      = isDark ? '#0F1117' : '#F2F3F5';
   const surface = isDark ? '#1A1D27' : '#ffffff';
@@ -775,6 +1045,7 @@ export default function CommunityFeed({
                Mobile  → cresce livremente, sem scroll próprio (scroll da página mãe).
                Desktop → scroll independente limitado a 100svh, scrollbar oculta. */}
           <div
+            ref={feedRef}
             className="min-w-0 flex flex-col gap-4 lg:max-h-svh lg:overflow-y-auto lg:overflow-x-hidden lg:scrollbar-hide"
           >
 
@@ -808,7 +1079,8 @@ export default function CommunityFeed({
 
             {filtered.map((post, i) => (
               <PostCard key={post.id} post={post} index={i}
-                onOpenPost={onOpenPost} onAuthorPress={onAuthorPress} isDark={isDark} />
+                onOpenPost={onOpenPost} onOpenComments={openComments}
+                onAuthorPress={onAuthorPress} isDark={isDark} />
             ))}
 
             {isLoading && posts.length > 0 && (
@@ -847,6 +1119,18 @@ export default function CommunityFeed({
 
         </div>
       </div>
+
+            {/* CommentsDrawer — portal fixo, respeita sidebar via --sidebar-w */}
+            {drawer && (
+              <CommentsDrawer
+                postId={drawer.postId}
+                commentsCount={drawer.commentsCount}
+                onClose={closeComments}
+                isDark={isDark}
+                feedRect={feedRect}
+                feedRef={feedRef as React.RefObject<HTMLDivElement>}
+              />
+            )}
     </section>
   );
 }

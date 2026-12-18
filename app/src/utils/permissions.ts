@@ -6,14 +6,12 @@
  *  ┌─────────────────┬────────────┬────────┬─────────┐
  *  │ Tipo de perfil  │ Publicação │ Local  │ Serviço │
  *  ├─────────────────┼────────────┼────────┼─────────┤
- *  │ traveler        │     ✅     │   ❌   │   ❌    │
- *  │ resident        │     ✅     │   ❌   │   ❌    │
- *  │ guide           │     ✅     │   ❌   │   ❌    │
+ *  │ tourist         │     ✅     │   ❌   │   ❌    │
  *  │ business        │     ✅     │   ✅   │   ✅    │
  *  └─────────────────┴────────────┴────────┴─────────┘
  *
  * Regras:
- * - Viajantes e moradores locais podem criar apenas publicações gerais.
+ * - Turistas podem criar apenas publicações gerais.
  * - Negócios podem criar publicações, locais (com aprovação) e serviços (com aprovação).
  * - Publicações gerais nunca precisam de aprovação.
  * - Locais e serviços ficam pendentes até aprovação pelo admin/curador.
@@ -22,22 +20,19 @@
  * E no backend para bloquear pedidos directos à API (segurança real).
  *
  * Campos usados:
- *   user.type  — tipo interno mapeado: 'traveler' | 'resident' | 'guide' | 'business'
- *   user.role  — role raw do OpenAPI: 'tourist' | 'local_resident' | 'local_business' |
- *                                     'guide' | 'curator' | 'admin'
+ *   user.type  — tipo interno mapeado: 'tourist' | 'business'
+ *   user.role  — role raw do OpenAPI: 'tourist' | 'local_business' | 'curator' | 'admin'
  */
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
 /** Tipos internos do utilizador (campo `type` do modelo User) */
-export type UserType = 'traveler' | 'resident' | 'guide' | 'business';
+export type UserType = 'tourist' | 'business' | 'curator';
 
 /** Roles raw do OpenAPI (campo `role` do modelo User) */
 export type UserRole =
   | 'tourist'
-  | 'local_resident'
   | 'local_business'
-  | 'guide'
   | 'curator'
   | 'admin';
 
@@ -76,10 +71,9 @@ export const BUSINESS_ROLES: readonly string[] = [
  * Todos os tipos podem criar publicações gerais (qualquer autenticado).
  */
 export const POST_TYPES: readonly UserType[] = [
-  'traveler',
-  'resident',
-  'guide',
+  'tourist',
   'business',
+  'curator',
 ] as const;
 
 // ── Funções de permissão ──────────────────────────────────────────────────────
@@ -106,7 +100,7 @@ export function canCreateBusiness(
 
 /**
  * Verifica se o utilizador pode criar apenas publicações gerais
- * (viajante, morador local ou guia — sem acesso a locais/serviços).
+ * (viajante ou guia — sem acesso a locais/serviços).
  *
  * @param role  - role raw do backend
  * @param type  - tipo interno mapeado
@@ -166,17 +160,14 @@ export const UPGRADE_STEPS = [
 
 /** Etiqueta legível por humanos para cada tipo de perfil. */
 export const PROFILE_TYPE_LABELS: Record<UserType, string> = {
-  traveler: 'Viajante',
-  resident: 'Morador Local',
-  guide:    'Guia Turístico',
+  tourist: 'Turista',
   business: 'Negócio',
+  curator: 'Aprovador',
 };
 
 /** Etiqueta legível por humanos para cada role OpenAPI. */
 export const ROLE_LABELS: Record<string, string> = {
-  tourist:        'Viajante',
-  local_resident: 'Morador Local',
-  guide:          'Guia Turístico',
+  tourist:        'Turista',
   local_business: 'Negócio',
   curator:        'Curador',
   admin:          'Administrador',

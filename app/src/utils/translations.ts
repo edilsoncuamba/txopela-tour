@@ -81,14 +81,11 @@ export const STATUS_PT: Record<string, string> = {
 
 // ─── Tipo de utilizador ───────────────────────────────────────────────────────
 export const USER_TYPE_PT: Record<string, string> = {
-  guide:          'Guia Turístico',
-  curator:        'Guia Turístico',
-  traveler:       'Viajante',
   tourist:        'Turista',
-  resident:       'Morador Local',
-  local_resident: 'Morador Local',
   business:       'Negócio',
   local_business: 'Negócio',
+  curator:        'Curador',
+  admin:          'Administrador',
 };
 
 // ─── Cores por categoria de local ─────────────────────────────────────────────

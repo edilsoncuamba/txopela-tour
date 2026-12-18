@@ -20,9 +20,13 @@ const URL_REGEX   = /^https?:\/\/.+\..+/i;
 // ── Validação dos campos comuns ───────────────────────────────────────────────
 export function validateCommonFields(
   data: Partial<CommonFormData>,
+  isBusiness: boolean = false,
 ): { valid: boolean; error: string } {
-  if (!data.name?.trim())
-    return { valid: false, error: 'O nome completo é obrigatório.' };
+  // Para contas business, o nome pessoal não é obrigatório
+  if (!isBusiness) {
+    if (!data.name?.trim())
+      return { valid: false, error: 'O nome completo é obrigatório.' };
+  }
 
   if (!data.email?.trim())
     return { valid: false, error: 'O e-mail é obrigatório.' };
@@ -49,6 +53,10 @@ export function validateCommonFields(
 export function validateBusinessFields(
   data: Partial<BusinessFormData>,
 ): { valid: boolean; error: string } {
+  // businessName é obrigatório para contas business
+  if (!data.businessName?.trim())
+    return { valid: false, error: 'O nome do negócio é obrigatório.' };
+
   if (data.businessWebsite && data.businessWebsite.trim()) {
     const url = data.businessWebsite.trim();
     // Aceita com ou sem protocolo — adiciona https:// para validar

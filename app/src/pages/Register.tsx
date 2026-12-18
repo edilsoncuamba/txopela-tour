@@ -1,7 +1,7 @@
 /**
  * Register.tsx — fluxo de cadastro por tipo de perfil.
  *
- * Fluxo Turista / Morador local:
+ * Fluxo Turista:
  *   Login → Escolher perfil → Formulário → Registo
  *
  * Fluxo Negócio (3 passos):
@@ -22,7 +22,6 @@ import { useScrollTop } from '@/hooks/useScrollTop';
 import AuthPageLayout from '@/components/shared/AuthPageLayout';
 import ProfileTypeSelector from './register/ProfileTypeSelector';
 import TouristForm from './register/TouristForm';
-import LocalResidentForm from './register/LocalResidentForm';
 import BusinessForm from './register/BusinessForm';
 import { validateCommonFields, validateBusinessFields, normalizeWebsite } from './register/registerValidation';
 import type { ProfileType, CommonFormData, BusinessFormData } from './register/types';
@@ -44,6 +43,7 @@ const EMPTY_BUSINESS: BusinessFormData = {
   businessName: '', businessCategory: '', businessDescription: '',
   businessAddress: '', businessLatitude: '', businessLongitude: '',
   businessWebsite: '', businessPhone: '', businessWhatsapp: '',
+  businessFoundedDate: '',
 };
 
 // ── Componente ────────────────────────────────────────────────────────────────
@@ -53,8 +53,8 @@ export default function Register({ onRegister, onBack, onOTPRequired }: Register
   // ── Passo principal ──────────────────────────────────────────────────────────
   const [step, setStep] = useState<'select-profile' | 'form'>('select-profile');
 
-  // ── Etapa interna do business (1 = dados pessoais, 2 = info negócio) ─────────
-  const [businessStep, setBusinessStep] = useState<1 | 2 | 3>(1);
+  // ── Etapa interna do business (1 = dados iniciais, 2 = info negócio, 3 = contactos, 4 = localização) ─────────
+  const [businessStep, setBusinessStep] = useState<1 | 2 | 3 | 4>(1);
 
   // ── Perfil seleccionado ──────────────────────────────────────────────────────
   const [profileType, setProfileType] = useState<ProfileType | null>(null);
@@ -62,7 +62,6 @@ export default function Register({ onRegister, onBack, onOTPRequired }: Register
   // ── Dados preservados por perfil ────────────────────────────────────────────
   const [commonDataMap, setCommonDataMap] = useState<Record<string, Partial<CommonFormData>>>({
     tourist: { ...EMPTY_COMMON },
-    local_resident: { ...EMPTY_COMMON },
     business: { ...EMPTY_COMMON },
   });
   const [businessData, setBusinessData] = useState<Partial<BusinessFormData>>({ ...EMPTY_BUSINESS });
@@ -130,11 +129,12 @@ export default function Register({ onRegister, onBack, onOTPRequired }: Register
     if (!profileType || submittingRef.current) return;
     setFormError('');
 
-    // Validar campos comuns
-    const cv = validateCommonFields(currentCommon);
+    // Validar campos comuns (name é opcional para business)
+    const isBusiness = profileType === 'business';
+    const cv = validateCommonFields(currentCommon, isBusiness);
     if (!cv.valid) { setFormError(cv.error); return; }
 
-    // Validar campos de negócio
+    // Validar campos de negócio (businessName obrigatório para business)
     if (profileType === 'business') {
       const bv = validateBusinessFields(businessData);
       if (!bv.valid) { setFormError(bv.error); return; }
@@ -153,34 +153,52 @@ export default function Register({ onRegister, onBack, onOTPRequired }: Register
       if (businessData.businessWebsite?.trim())     extra.businessWebsite     = normalizeWebsite(businessData.businessWebsite);
       if (businessData.businessPhone?.trim())       extra.businessPhone       = businessData.businessPhone.trim();
       if (businessData.businessWhatsapp?.trim())    extra.businessWhatsapp    = businessData.businessWhatsapp.trim();
+      if (businessData.businessFoundedDate?.trim()) extra.businessFoundedDate = businessData.businessFoundedDate.trim();
       if (Object.keys(extra).length === 0) extra = undefined;
+      
+      // Log para debug
+      console.log('[Register] businessData:', businessData);
+      console.log('[Register] extra campos:', extra);
     }
 
     submittingRef.current = true;
     setIsLoading(true);
 
     try {
+      // Para business, se name estiver vazio, não enviar (businessName será usado)
+      const name = isBusiness && !currentCommon.name?.trim() 
+        ? undefined 
+        : currentCommon.name!;
+      
       const result = await register(
-        currentCommon.name!,
+        name,
         currentCommon.email!,
         currentCommon.password!,
-        profileType,
+        profileType!,  // Garantido não-null pela validação anterior
         currentCommon.phone || undefined,
         currentCommon.dateOfBirth || undefined,
         extra,
       );
+
+      console.log('[Register] register() result:', result);
 
       if (result.ambiguous) {
         setFormError(result.error ?? 'A ligação demorou demasiado. Tenta fazer login ou aguarda um momento.');
         return;
       }
       if (!result.ok) {
+        console.error('[Register] register() ERRO:', result.error);
         setFormError(result.error ?? 'Erro ao criar conta. Tenta novamente.');
         return;
       }
+      
+      console.log('[Register] register() SUCESSO, emailVerified:', result.emailVerified);
+      
       if (result.emailVerified === false && onOTPRequired) {
+        console.log('[Register] Redirecionar para OTP');
         onOTPRequired(currentCommon.email!);
       } else {
+        console.log('[Register] Redirecionar para Home');
         onRegister();
       }
     } catch (e: any) {
@@ -236,23 +254,6 @@ export default function Register({ onRegister, onBack, onOTPRequired }: Register
             />
           )}
 
-          {/* ── Morador local ─────────────────────────────────────────────── */}
-          {step === 'form' && profileType === 'local_resident' && (
-            <LocalResidentForm
-              key="resident"
-              data={currentCommon}
-              onChange={handleChangeCommon}
-              showPassword={showPassword}
-              showConfirm={showConfirm}
-              onTogglePassword={() => setShowPassword(v => !v)}
-              onToggleConfirm={() => setShowConfirm(v => !v)}
-              onSubmit={handleSubmit}
-              onBack={handleBackToSelector}
-              isLoading={isLoading}
-              error={formError}
-            />
-          )}
-
           {/* ── Negócio (etapas internas geridas pelo BusinessForm) ────────── */}
           {step === 'form' && profileType === 'business' && (
             <BusinessForm
@@ -273,7 +274,7 @@ export default function Register({ onRegister, onBack, onOTPRequired }: Register
               onBusinessStepChange={(s) => {
                 setBizStep1Error('');
                 setFormError('');
-                setBusinessStep(s as 1 | 2 | 3);
+                setBusinessStep(s as 1 | 2 | 3 | 4);
               }}
               step1Error={bizStep1Error}
               onClearStep1Error={() => setBizStep1Error('')}

@@ -1,36 +1,37 @@
 /**
- * FavoritesContext — favoritos persistidos pela API (openapi-schema(5).yaml).
+ * FavoritesContext — favoritos persistidos pela API (openapi-schema real).
  *
- * ENDPOINTS CONFIRMADOS (schema 5):
+ * ENDPOINTS CONFIRMADOS (backend Django):
  *
- *   POST   /api/posts/{id}/save/    → PostSaveResponse       { success, hasSaved: true }
- *   DELETE /api/posts/{id}/save/    → PostSaveResponse       { success, hasSaved: false }
- *   POST   /api/locals/{id}/save/   → LocalSaveResponse      { success, hasSaved: true }
- *   DELETE /api/locals/{id}/save/   → LocalRemoveSaveResponse{ success, hasSaved: false }
- *   POST   /api/services/{id}/save/ → ServiceSaveResponse    { success, hasSaved: true }
- *   DELETE /api/services/{id}/save/ → ServiceRemoveSaveResponse{ success, hasSaved: false }
+ *   GET    /api/posts/saved/        → SavedPost[] (cada um com { id, post, created_at })
+ *   GET    /api/locations/saved/    → SavedLocation[] (cada um com { id, location, created_at })
+ *   POST   /api/posts/{id}/save/    → { success, saved: boolean, saves_count }
+ *   DELETE /api/posts/{id}/save/    → { success, saved: boolean, saves_count }
+ *   POST   /api/locals/{id}/save/   → { success, hasSaved: boolean }
+ *   DELETE /api/locals/{id}/save/   → { success, hasSaved: boolean }
+ *   POST   /api/services/{id}/save/ → { success, hasSaved: boolean }
+ *   DELETE /api/services/{id}/save/ → { success, hasSaved: boolean }
  *
- * O QUE O SCHEMA(5) TEM:
- *   ✅ userInteraction.hasSaved em PostList / PostDetail
- *   ✅ GET /api/posts/ com paginação — usado para carregar posts guardados ao login
+ * O QUE O BACKEND TEM:
+ *   ✅ GET /api/posts/saved/ — retorna posts salvos do utilizador
+ *   ✅ GET /api/locations/saved/ — retorna locais salvos do utilizador
+ *   ✅ POST/DELETE para save/unsave de posts, locais e serviços
  *
- * O QUE O SCHEMA(5) NÃO TEM:
- *   ❌ userInteraction em LocalList / LocalDetail / ServiceList / ServiceDetail
- *   ❌ GET /api/locals/saved/ — não existe
- *   ❌ GET /api/services/saved/ — não existe
- *   ❌ query param saved=true no GET /api/posts/
+ * O QUE O BACKEND NÃO TEM:
+ *   ❌ GET /api/services/saved/ — não existe endpoint para serviços salvos
  *
  * ESTRATÉGIA DE PERSISTÊNCIA:
- *   Posts:           ao login → paginar GET /api/posts/ filtrando userInteraction.hasSaved=true
- *   Locais/Serviços: estado em memória durante a sessão; confirmado via hasSaved da resposta
- *                    do toggle (POST/DELETE). Sem persistência entre sessões — limitação do schema.
+ *   Posts:    ao login → GET /api/posts/saved/ (fonte de verdade)
+ *   Locais:   ao login → GET /api/locations/saved/ (fonte de verdade)
+ *   Serviços: estado em memória durante a sessão; confirmado via resposta do toggle
+ *             (POST/DELETE). Sem persistência entre sessões — limitação do backend.
  *
  * REGRAS:
  *   - Sem localStorage. Sem fallback de storage. A API é a única fonte de verdade.
  *   - Qualquer utilizador autenticado (tourist, local_resident, business) pode usar favoritos.
  *   - Atualização optimista com rollback automático em caso de erro da API.
  *   - Ao logout → limpa imediatamente (useEffect reage a user?.id === undefined).
- *   - Ao login → recarrega posts guardados do backend.
+ *   - Ao login → recarrega posts e locais guardados do backend via endpoints dedicados.
  *   - Pedidos duplicados são ignorados (idempotência garantida pelo optimistic update).
  */
 import {
@@ -42,6 +43,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from './AuthContext';
+import { useAuthPrompt } from './AuthPromptContext';
 import { favoritesApi } from '@/services/api';
 import { PLACEHOLDER_IMAGE, extractImages } from '@/utils/dataValidation';
 import { translatePostCategory } from '@/utils/translations';
@@ -104,17 +106,36 @@ function mapPostToFavorite(raw: any): FavoriteItem {
   };
 }
 
+// ── Mapper: Location → FavoriteItem ───────────────────────────────────────────
+
+function mapLocalToFavorite(raw: any): FavoriteItem {
+  const image = raw.image ?? extractImages(raw)[0] ?? PLACEHOLDER_IMAGE;
+  return {
+    id:          String(raw.id),
+    type:        'local',
+    name:        raw.name ?? 'Local',
+    image,
+    tag:         raw.category?.name ?? raw.category ?? 'Local',
+    rating:      raw.rating ?? 0,
+    provincia:   raw.address?.province ?? raw.province ?? '',
+    distrito:    raw.address?.district ?? raw.district ?? '',
+    categoryKey: 'local',
+    raw,
+  };
+}
+
 // ── Provider ──────────────────────────────────────────────────────────────────
 
 export function FavoritesProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const { requireAuth } = useAuthPrompt();
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError]         = useState<string | null>(null);
 
   // ── Reage a mudanças de sessão ─────────────────────────────────────────────
   // user?.id === undefined → logout → limpa favoritos imediatamente
-  // user?.id definido → login → carrega posts guardados do backend
+  // user?.id definido → login → carrega posts E locais guardados do backend
   useEffect(() => {
     if (!user?.id) {
       // Logout ou sem sessão — limpar tudo imediatamente
@@ -124,29 +145,35 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    // Login — carregar posts guardados via GET /api/posts/ + filtro hasSaved
-    // Locais e serviços não têm endpoint GET /saved/ no schema(5).
+    // Login — carregar posts E locais guardados via endpoints dedicados:
+    // GET /api/posts/saved/ e GET /api/locations/saved/
+    // Serviços NÃO têm endpoint GET /saved/ — estado em memória apenas.
     let cancelled = false;
     setIsLoading(true);
     setError(null);
 
-    favoritesApi.getSavedPosts()
-      .then(posts => {
+    Promise.all([
+      favoritesApi.getSavedPosts(),
+      favoritesApi.getSavedLocals(),
+    ])
+      .then(([posts, locals]) => {
         if (cancelled) return;
         const mappedPosts = posts.map(mapPostToFavorite);
+        const mappedLocals = locals.map(mapLocalToFavorite);
+        const allSaved = [...mappedPosts, ...mappedLocals];
+        
         setFavorites(prev => {
-          // Preserva locais/serviços já em memória nesta sessão (e.g. de navegação anterior).
-          // Substitui a lista de posts pela resposta fresca do backend.
-          const nonPosts  = prev.filter(f => f.type !== 'post');
-          const seenIds   = new Set(nonPosts.map(f => f.id));
-          const newPosts  = mappedPosts.filter(f => !seenIds.has(f.id));
-          return [...nonPosts, ...newPosts];
+          // Preserva serviços já em memória nesta sessão (e.g. de navegação anterior).
+          // Substitui posts e locais pela resposta fresca do backend.
+          const servicesOnly = prev.filter(f => f.type === 'service');
+          const seenIds = new Set(servicesOnly.map(f => f.id));
+          const newItems = allSaved.filter(f => !seenIds.has(f.id));
+          return [...servicesOnly, ...newItems];
         });
       })
       .catch(() => {
         if (cancelled) return;
-        // Falha de rede — não há fallback; posts ficam vazios até próxima tentativa.
-        // Não bloqueia o utilizador — pode ainda navegar e usar a app.
+        // Falha de rede — não há fallback; favoritos ficam vazios até próxima tentativa.
         setError('Não foi possível carregar favoritos. Verifica a ligação.');
         setTimeout(() => setError(null), 5000);
       })
@@ -167,8 +194,12 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
   // ── toggleFavorite ────────────────────────────────────────────────────────
   // Funciona para tourist, local_resident e business — sem restrição de role.
   // Todos os endpoints de save no schema(5) requerem apenas jwtAuth.
+  // Visitantes não autenticados vêem o modal de autenticação.
   const toggleFavorite = useCallback(async (item: FavoriteItem): Promise<void> => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      requireAuth('Inicia sessão para guardar nos favoritos.');
+      return;
+    }
 
     // 'heritage' não tem endpoint no schema(5) — estado local apenas
     if (item.type === 'heritage') {
@@ -243,7 +274,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       setError(msg);
       setTimeout(() => setError(null), 4000);
     }
-  }, [user?.id, favorites]);
+  }, [user?.id, favorites, requireAuth]);
 
   // ── clearFavorites ────────────────────────────────────────────────────────
   const clearFavorites = useCallback(() => setFavorites([]), []);

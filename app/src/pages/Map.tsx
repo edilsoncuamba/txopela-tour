@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { Local } from '@/types';
 import { useScrollTop } from '@/hooks/useScrollTop';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
 import { localsApi, servicesApi, postsApi } from '@/services/api';
 import { useMapContext } from '@/context/MapContext';
 import { extractImages } from '@/utils/dataValidation';
@@ -51,7 +52,7 @@ export interface PlacePin {
   image: string | null;
   provincia: string;
   /** Para posts: autor */
-  author?: { id: string; name: string; avatar?: string };
+  author?: { id: string; name: string; avatar?: string; type?: string; role?: string };
   /** Para posts: conteúdo */
   content?: string;
   /** Para locais: best season */
@@ -326,6 +327,8 @@ async function loadLeaflet(): Promise<any> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface MapProps {
+  /** Query de pesquisa vinda do header centralizado */
+  searchQuery?: string;
   onLocalPress?: (local: Local) => void;
   onBack?: () => void;
   /** ID de post recém-criado — se tiver coords válidas, mapa faz zoom para ele */
@@ -342,8 +345,14 @@ interface MapProps {
 // Componente principal
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function Map({ onLocalPress, newPostId, onNewPostIdConsumed, onDetailPress, onAuthorPress }: MapProps) {
+export default function Map({ searchQuery = '', onLocalPress, newPostId, onNewPostIdConsumed, onDetailPress, onAuthorPress }: MapProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage('map', 'Mapa', { 
+    section: 'exploration',
+    hasInteractiveContent: true 
+  });
 
   // ── Refs do mapa ──────────────────────────────────────────────────────────
   const mapRef      = useRef<HTMLDivElement>(null);
@@ -367,7 +376,7 @@ export default function Map({ onLocalPress, newPostId, onNewPostIdConsumed, onDe
   const [mapMode,         setMapMode]         = useState<MapMode>('all');
   const [showModeMenu,    setShowModeMenu]     = useState(false);
   const [activeProvincia, setActiveProvincia] = useState('Todas');
-  const [search,          setSearch]          = useState('');
+  // Removido: search state - agora usa searchQuery do header centralizado
   const [pinsLoading,     setPinsLoading]     = useState(true);
   const [pinsError,       setPinsError]       = useState<string | null>(null);
 
@@ -507,20 +516,47 @@ export default function Map({ onLocalPress, newPostId, onNewPostIdConsumed, onDe
   }, [newPostId]);
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Filtros
+  // Filtros com pesquisa avançada (nome, tipo, categoria)
   // ─────────────────────────────────────────────────────────────────────────
 
   const filteredPins = allPins.filter(p => {
+    // Filtro por modo (todos/locais/serviços)
     if (mapMode !== 'all') {
       const expectedType: PinType =
         mapMode === 'locals'   ? 'local' : 'service';
       if (p.pinType !== expectedType) return false;
     }
+    
+    // Filtro por província
     if (activeProvincia !== 'Todas' && p.provincia !== activeProvincia) return false;
-    if (search) {
-      const q = search.toLowerCase();
-      if (!p.name.toLowerCase().includes(q) && !p.desc.toLowerCase().includes(q)) return false;
+    
+    // Filtro de pesquisa avançada: nome, tipo (pinType) e categoria
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase().trim();
+      
+      // 1. Pesquisar pelo nome do lugar/serviço
+      const matchesName = p.name.toLowerCase().includes(q);
+      
+      // 2. Pesquisar pelo tipo (local, serviço, publicação)
+      const typeLabels: Record<PinType, string[]> = {
+        local: ['local', 'lugar', 'destino', 'ponto turístico'],
+        service: ['serviço', 'servico', 'estabelecimento'],
+        post: ['publicação', 'publicacao', 'post'],
+      };
+      const matchesType = typeLabels[p.pinType].some(label => label.includes(q) || q.includes(label));
+      
+      // 3. Pesquisar pela categoria
+      const matchesCategory = p.category.toLowerCase().includes(q);
+      
+      // 4. Pesquisar pela descrição (fallback)
+      const matchesDesc = p.desc.toLowerCase().includes(q);
+      
+      // Aceitar se qualquer critério for satisfeito
+      if (!matchesName && !matchesType && !matchesCategory && !matchesDesc) {
+        return false;
+      }
     }
+    
     return true;
   });
 
@@ -654,32 +690,26 @@ export default function Map({ onLocalPress, newPostId, onNewPostIdConsumed, onDe
   }, []);
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Render principal — mapa
+  // Render principal — layout com CSS Grid para garantir áreas visíveis
   // ─────────────────────────────────────────────────────────────────────────
 
   return (
-    <div className="relative flex flex-col h-screen overflow-hidden" style={{ fontFamily: 'Nunito, sans-serif' }}>
+    <div 
+      className="maps-layout" 
+      style={{ 
+        fontFamily: 'Nunito, sans-serif', 
+        background: '#F5F5F0',
+        height: '100dvh',
+        display: 'grid',
+        gridTemplateRows: 'auto minmax(0, 1fr) auto',
+        overflow: 'hidden',
+      }}
+    >
 
-      {/* ── HEADER ──────────────────────────────────────────────────────────── */}
-      <div className="flex-shrink-0 z-40 px-3 pt-3 pb-2">
+      {/* ── ÁREA 1: HEADER FIXO NO TOPO ──────────────────────────────────────── */}
+      <div className="maps-header flex-shrink-0 z-40 px-3 pt-3 pb-2 bg-[#F5F5F0]" style={{ minHeight: 0 }}>
 
-        {/* Barra de pesquisa */}
-        <div className="flex items-center bg-white rounded-2xl shadow-lg px-4 py-3 mb-2 gap-2">
-          <Search size={17} className="text-gray-400 flex-shrink-0" />
-          <input
-            type="text"
-            placeholder="Pesquisar lugares, publicações..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            className="flex-1 text-sm bg-transparent focus:outline-none"
-            style={{ color: '#1A1A1A', fontFamily: 'Nunito, sans-serif' }}
-          />
-          {search && (
-            <button onClick={() => setSearch('')}>
-              <X size={16} className="text-gray-400" />
-            </button>
-          )}
-        </div>
+        {/* Barra de pesquisa REMOVIDA - agora centralizada no header */}
 
         {/* Províncias + botão modo */}
         <div className="flex items-center gap-2">
@@ -802,21 +832,33 @@ export default function Map({ onLocalPress, newPostId, onNewPostIdConsumed, onDe
         document.body,
       )}
 
-      {/* ── MAPA ────────────────────────────────────────────────────────────── */}
-      <div
-        className="relative mx-3 rounded-2xl overflow-hidden shadow-lg border-2 flex-1"
-        style={{ borderColor: 'rgba(27,94,59,0.2)', minHeight: 200 }}
+      {/* ── ÁREA 2: MAPA — ALTURA FLEXÍVEL, OCUPA ESPAÇO RESTANTE ───────────── */}
+      <div 
+        className="maps-center px-3" 
+        style={{ minHeight: 0, overflow: 'hidden', paddingBottom: '3px' }}
       >
-        {/* Container Leaflet — apenas o mapa e os seus pins */}
-        <div ref={mapRef} className="absolute inset-0" />
+        <div
+          className="relative w-full h-full rounded-2xl overflow-hidden shadow-lg border-2"
+          style={{ borderColor: 'rgba(27,94,59,0.2)' }}
+        >
+          {/* Container Leaflet */}
+          <div ref={mapRef} className="absolute inset-0" />
+        </div>
       </div>
 
-      {/* ── BOTTOM SHEET ────────────────────────────────────────────────────── */}
+      {/* ── ÁREA 3: BOTTOM SHEET FIXO NA BASE — SEMPRE VISÍVEL, NUNCA CORTADO ── */}
       <div
-        className="flex-shrink-0 rounded-t-3xl shadow-2xl"
-        style={{ background: '#F2F2F7' }}
+        className="maps-bottom rounded-t-3xl shadow-2xl"
+        style={{ 
+          background: '#F2F2F7', 
+          zIndex: 30,
+          minHeight: 0,
+          flexShrink: 0,
+          paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))', // Safe area para dispositivos móveis
+          marginTop: '-5px', // Sobe a div dos pontos sugeridos em 5px
+        }}
       >
-        <div className="px-3 pt-2 pb-3">
+        <div className="px-3 pt-2">
 
           {/* Botões navegação */}
           <div className="flex gap-2 mb-2">
@@ -848,15 +890,42 @@ export default function Map({ onLocalPress, newPostId, onNewPostIdConsumed, onDe
 
           {/* Cards horizontais — separados por Locais e Serviços */}
           {(() => {
-            // Filtrar cards por província e pesquisa (independente de coords)
+            // Filtrar cards por província e pesquisa avançada (nome, tipo, categoria)
             const filterCard = (p: PlacePin) => {
+              // Filtro por modo
               if (mapMode === 'locals'   && p.pinType !== 'local')   return false;
               if (mapMode === 'services' && p.pinType !== 'service') return false;
+              
+              // Filtro por província
               if (activeProvincia !== 'Todas' && p.provincia !== activeProvincia) return false;
-              if (search) {
-                const q = search.toLowerCase();
-                if (!p.name.toLowerCase().includes(q) && !p.desc.toLowerCase().includes(q)) return false;
+              
+              // Filtro de pesquisa avançada: nome, tipo e categoria
+              if (searchQuery) {
+                const q = searchQuery.toLowerCase().trim();
+                
+                // 1. Pesquisar pelo nome
+                const matchesName = p.name.toLowerCase().includes(q);
+                
+                // 2. Pesquisar pelo tipo
+                const typeLabels: Record<PinType, string[]> = {
+                  local: ['local', 'lugar', 'destino', 'ponto turístico'],
+                  service: ['serviço', 'servico', 'estabelecimento'],
+                  post: ['publicação', 'publicacao', 'post'],
+                };
+                const matchesType = typeLabels[p.pinType].some(label => label.includes(q) || q.includes(label));
+                
+                // 3. Pesquisar pela categoria
+                const matchesCategory = p.category.toLowerCase().includes(q);
+                
+                // 4. Pesquisar pela descrição
+                const matchesDesc = p.desc.toLowerCase().includes(q);
+                
+                // Rejeitar se nenhum critério for satisfeito
+                if (!matchesName && !matchesType && !matchesCategory && !matchesDesc) {
+                  return false;
+                }
               }
+              
               return true;
             };
 

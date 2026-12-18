@@ -3,8 +3,8 @@
 // NUNCA alterar este ficheiro manualmente — reflecte exactamente o OpenAPI
 
 // ── Enums ─────────────────────────────────────────────────────────────────────
-export type UserRole = 'tourist' | 'local_resident' | 'local_business' | 'guide' | 'curator' | 'admin';
-export type RegisterRole = 'tourist' | 'local_resident' | 'business';
+export type UserRole = 'tourist' | 'local_business' | 'curator' | 'admin';
+export type RegisterRole = 'tourist' | 'business';
 export type LocalCategory = 'restaurant' | 'hotel' | 'attraction' | 'shop' | 'service';
 export type ServiceCategory = 'transport' | 'guide' | 'accommodation' | 'experience' | 'equipment';
 export type PostCategory = 'discovery' | 'review' | 'tip' | 'story' | 'other';
@@ -21,13 +21,24 @@ export interface LoginRequest {
 }
 
 export interface RegisterRequest {
-  name: string;
+  name?: string;            // opcional se business_name está presente (para contas business)
   email: string;
   password: string;         // min: 8
   role?: RegisterRole;      // default: tourist
   phone?: string;
   dateOfBirth?: string;     // date format
   termsAccepted: boolean;   // required
+  // Business fields (opcionais)
+  businessName?: string;
+  businessCategory?: string;
+  businessDescription?: string;
+  businessAddress?: string;
+  businessLatitude?: number | string;
+  businessLongitude?: number | string;
+  businessWebsite?: string;
+  businessWhatsapp?: string;
+  businessPhone?: string;
+  businessFoundedDate?: string;
 }
 
 /** RegisterResponse — tokens estão no root (não dentro de user) */
@@ -62,6 +73,17 @@ export interface UserProfile {
   avatar?: string | null;
   language?: Language;
   created_at: string;       // snake_case conforme OpenAPI
+  // Business fields
+  business_name?: string;
+  business_category?: string;
+  business_description?: string;
+  business_address?: string;
+  latitude?: number | string;
+  longitude?: number | string;
+  business_website?: string;
+  business_whatsapp?: string;
+  business_phone?: string;
+  business_founded_date?: string;
 }
 
 export interface UserProfileRequest {
@@ -78,6 +100,17 @@ export interface UserUpdateRequest {
   phone?: string;
   dateOfBirth?: string | null;
   bio?: string;
+  // Business fields
+  businessName?: string;
+  businessCategory?: string;
+  businessDescription?: string;
+  businessAddress?: string;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
+  businessWebsite?: string;
+  businessWhatsapp?: string;
+  businessPhone?: string;
+  businessFoundedDate?: string | null;
 }
 
 // ── Locals ────────────────────────────────────────────────────────────────────
@@ -306,6 +339,8 @@ export interface CommentAuthor {
   id: string;
   name: string;
   avatar: string;
+  type?: string;
+  role?: string;
 }
 
 export interface Reply {

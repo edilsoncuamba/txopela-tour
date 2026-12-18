@@ -20,7 +20,6 @@ interface UserListModalProps {
 const typeLabels: Record<string, string> = {
   guide: 'Guia Turístico',
   traveler: 'Viajante',
-  resident: 'Morador Local',
   business: 'Negócio',
 };
 

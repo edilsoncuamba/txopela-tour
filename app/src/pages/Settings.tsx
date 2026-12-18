@@ -3,6 +3,8 @@ import { User, Bell, Shield, LogOut, ChevronRight, ChevronLeft, Moon, Sun } from
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useNavigate } from 'react-router-dom';
+import BackButton from '@/components/BackButton';
+import { useRegisterPage } from '@/hooks/useNavigationHistory';
 import { useState } from 'react';
 import { useScrollTop } from '@/hooks/useScrollTop';
 
@@ -16,9 +18,7 @@ interface SettingsProps {
 }
 
 const typeLabels: Record<string, string> = {
-  guide:    'Guia Turístico',
-  traveler: 'Viajante',
-  resident: 'Morador Local',
+  tourist:  'Turista',
   business: 'Negócio',
 };
 
@@ -26,6 +26,12 @@ export default function Settings({
   onBack, onLogout, onViewProfile, onEditProfile, onNotifications, onPrivacy,
 }: SettingsProps) {
   useScrollTop();
+  
+  // Registrar página no histórico de navegação
+  useRegisterPage('settings', 'Definições', { 
+    section: 'user-preferences' 
+  });
+  
   const { user } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
@@ -34,7 +40,6 @@ export default function Settings({
   const handleBack = () => onBack ? onBack() : navigate(-1);
 
   const handleLogout = () => {
-    setShowLogoutConfirm(false);
     onLogout?.();
   };
 
@@ -301,63 +306,61 @@ export default function Settings({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-end justify-center"
-            style={{ background: 'rgba(0,0,0,0.55)' }}
+            className="fixed inset-0 z-50 flex items-center justify-center px-4"
+            style={{ 
+              background: 'rgba(0,0,0,0.75)',
+              backdropFilter: 'blur(4px)',
+            }}
             onClick={() => setShowLogoutConfirm(false)}
           >
             <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ duration: 0.22, ease: 'easeOut' }}
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               onClick={e => e.stopPropagation()}
-              className="w-full rounded-t-3xl px-5 pt-4 pb-10"
+              className="w-full rounded-3xl overflow-hidden shadow-2xl"
               style={{
-                maxWidth: 480,
+                maxWidth: 340,
                 background: isDark ? '#1A1D27' : '#ffffff',
               }}
             >
-              {/* Handle */}
-              <div className="flex justify-center mb-4">
-                <div className="w-10 h-1 rounded-full"
-                  style={{ background: isDark ? '#2A2F44' : '#E5E7EB' }} />
-              </div>
-
-              <div className="flex flex-col items-center text-center gap-3 pb-2">
-                <div className="w-14 h-14 rounded-2xl flex items-center justify-center"
-                  style={{ background: isDark ? 'rgba(248,113,113,0.15)' : '#FEE2E2' }}>
-                  <LogOut size={26} color="#DC2626" strokeWidth={1.8} />
-                </div>
-                <h3 className="text-base font-black"
-                  style={{ color: isDark ? '#F0F4FF' : '#1A1A1A' }}>
+              {/* Conteúdo */}
+              <div className="px-6 py-5">
+                <h3 className="text-xl font-black text-center mb-5"
+                  style={{ 
+                    color: isDark ? '#F0F4FF' : '#1A1A1A',
+                    letterSpacing: '-0.02em',
+                  }}>
                   Sair da conta?
                 </h3>
-                <p className="text-sm"
-                  style={{ color: isDark ? '#6B7A99' : '#6B7280' }}>
-                  Será redirecionado para a página de login.
-                </p>
-              </div>
 
-              <div className="flex gap-3 mt-5">
-                <motion.button
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => setShowLogoutConfirm(false)}
-                  className="flex-1 py-3 rounded-2xl text-sm font-bold"
-                  style={{
-                    background: isDark ? '#22263A' : '#F3F4F6',
-                    color: isDark ? '#A8B4CC' : '#374151',
-                  }}
-                >
-                  Cancelar
-                </motion.button>
-                <motion.button
-                  whileTap={{ scale: 0.97 }}
-                  onClick={handleLogout}
-                  className="flex-1 py-3 rounded-2xl text-sm font-black text-white"
-                  style={{ background: '#DC2626' }}
-                >
-                  Sair
-                </motion.button>
+                {/* Botões */}
+                <div className="flex flex-col gap-2.5">
+                  <motion.button
+                    whileTap={{ scale: 0.98 }}
+                    onClick={handleLogout}
+                    className="w-full py-3.5 rounded-2xl text-sm font-black text-white"
+                    style={{ 
+                      background: 'linear-gradient(135deg, #DC2626 0%, #B91C1C 100%)',
+                      boxShadow: '0 2px 12px rgba(220, 38, 38, 0.3)',
+                    }}
+                  >
+                    Sair
+                  </motion.button>
+                  
+                  <motion.button
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => setShowLogoutConfirm(false)}
+                    className="w-full py-3.5 rounded-2xl text-sm font-bold"
+                    style={{
+                      background: isDark ? '#2A2F44' : '#F3F4F6',
+                      color: isDark ? '#D1D5DB' : '#6B7280',
+                    }}
+                  >
+                    Cancelar
+                  </motion.button>
+                </div>
               </div>
             </motion.div>
           </motion.div>
