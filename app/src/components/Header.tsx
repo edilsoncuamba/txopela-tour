@@ -53,7 +53,10 @@ export default function Header({
       initial={{ opacity: 0, y: -20 }}
       animate={{ opacity: 1, y: 0 }}
       className="sticky top-0 z-40 hidden md:block"
-      style={{ transition: 'background 0.3s ease' }}
+      style={{ 
+        transition: 'background 0.3s ease',
+        borderBottom: '2px solid #FFFFFF'
+      }}
     >
       {/* Background com imagem splash-bg.jpg */}
       <div
@@ -214,19 +217,19 @@ export default function Header({
                 transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
                 whileTap={{ scale: 0.9 }}
                 className="flex items-center gap-1.5 flex-shrink-0 px-3 py-2 rounded-full"
-                style={{ background: 'rgba(123,94,167,0.10)' }}
+                style={{ background: 'transparent' }}
               >
                 <svg 
                   width="18" 
                   height="18" 
                   viewBox="0 0 24 24" 
                   fill="none" 
-                  stroke="#7B5EA7" 
+                  stroke="#6B7280" 
                   strokeWidth="2"
                 >
                   <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/>
                 </svg>
-                <span className="text-sm font-bold text-[#7B5EA7]">IA</span>
+                <span className="text-sm font-bold text-[#6B7280]">IA</span>
               </motion.button>
             )}
           </form>

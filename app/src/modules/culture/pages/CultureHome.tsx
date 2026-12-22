@@ -130,7 +130,7 @@ export default function CultureHome({ searchQuery = '', onBack, onProvinceSelect
   return (
     <motion.div
       className="min-h-screen pb-4 md:pb-4"
-      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif', paddingTop: '58px' }}
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif', paddingTop: '60px' }}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 6 }}

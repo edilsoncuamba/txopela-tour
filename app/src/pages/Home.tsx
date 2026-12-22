@@ -523,7 +523,7 @@ export default function Home({
   }
 
   return (
-    <div className="min-h-screen pb-24 md:pb-0 overflow-x-hidden" style={{ background: isDark ? '#0F1117' : '#F5F5F0', fontFamily: 'Nunito, sans-serif' }}>
+    <div className="min-h-screen pb-24 md:pb-0 overflow-x-hidden" style={{ background: isDark ? '#0F1117' : '#F5F5F0', fontFamily: 'Nunito, sans-serif', paddingTop: '60px' }}>
 
       {/* ── DESCOBERTAS ───────────────────────────────────────────────────── */}
       <div className="pt-5 pb-2" style={{ background: isDark ? '#0F1117' : '#F5F5F0' }}>

@@ -157,7 +157,7 @@ function PageHeader({ step, onBack }: { step: number; onBack: () => void }) {
           >
             <ChevronLeft size={20} style={{ color: '#1A1A1A' }} strokeWidth={2} />
           </button>
-          <h1 className="text-2xl font-black" style={{ color: '#1A1A1A' }}>Sugerir publicação</h1>
+          <h1 className="text-2xl font-black" style={{ color: '#1A1A1A' }}>Fazer publicação</h1>
         </div>
         <StepBar current={step} />
       </div>

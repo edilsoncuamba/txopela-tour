@@ -264,6 +264,15 @@ function AppContent() {
   const { isAuthenticated, isLoading, logout, user } = useAuth();
   const { isDark } = useTheme();
   
+  // Label dinâmico para navegação (Sidebar e BottomNav)
+  // - Visitante (sem login): "Fazer sugestão"
+  // - Business autenticado: "Sugerir"
+  // - Outros autenticados: "Fazer publicação"
+  const isBusiness = shouldShowSuggestScreen(user?.role, user?.type);
+  const bottomNavLabel = !isAuthenticated 
+    ? 'Fazer sugestão' 
+    : (isBusiness ? 'Sugerir' : 'Fazer publicação');
+  
   // ── Determinar painel activo via URL hash ──────────────────────────────────
   // #admin       → painel admin
   // #apurador    → painel aprovador
@@ -362,22 +371,8 @@ function AppContent() {
 
   // ── Estado Global de Pesquisa Centralizada ────────────────────────────────
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
-  const [globalSearchContext, setGlobalSearchContext] = useState<'home' | 'map' | 'favorites' | 'culture-home' | 'culture-heritage' | 'profile'>('home');
+  const [globalSearchContext, setGlobalSearchContext] = useState<'home' | 'map' | 'favorites' | 'culture-home' | 'culture-heritage' | 'profile' | 'detail'>('home');
   const [cultureViewType, setCultureViewType] = useState<'home' | 'list' | 'detail'>('home');
-
-  // Actualizar contexto de pesquisa baseado no tab activo
-  useEffect(() => {
-    if (showCulture) {
-      setGlobalSearchContext(cultureViewType === 'home' ? 'culture-home' : 'culture-heritage');
-    } else if (activeTab === 'map') {
-      setGlobalSearchContext('map');
-    } else if (activeTab === 'explore') {
-      setGlobalSearchContext('favorites');
-    } else {
-      // Profile usa a pesquisa do home (não tem pesquisa própria)
-      setGlobalSearchContext('home');
-    }
-  }, [activeTab, showCulture, cultureViewType]);
 
   /**
    * Sub-fluxo de sugestão — apenas para LOCAL_BUSINESS no tab 'add'.
@@ -393,6 +388,32 @@ function AppContent() {
   const [mapDetail,            setMapDetail]            = useState<PlacePin | null>(null);
   const [mapPostDetailData,    setMapPostDetailData]    = useState<any | null>(null);
   const [mapPostDetailLoading, setMapPostDetailLoading] = useState(false);
+
+  // Actualizar contexto de pesquisa baseado no tab activo e navegação
+  useEffect(() => {
+    // Se estamos a mostrar um detalhe (selectedLocal, mapDetail, selectedAuthor ou cultura em modo detalhe),
+    // usar o contexto 'detail'
+    const isInDetailView = selectedLocal !== null || 
+                          mapDetail !== null || 
+                          selectedAuthor !== null ||
+                          (showCulture && cultureViewType === 'detail');
+    
+    if (isInDetailView) {
+      setGlobalSearchContext('detail');
+    } else {
+      // Não estamos em detalhes, usar o contexto normal baseado na navegação
+      if (showCulture) {
+        setGlobalSearchContext(cultureViewType === 'home' ? 'culture-home' : 'culture-heritage');
+      } else if (activeTab === 'map') {
+        setGlobalSearchContext('map');
+      } else if (activeTab === 'explore') {
+        setGlobalSearchContext('favorites');
+      } else {
+        // Profile usa a pesquisa do home (não tem pesquisa própria)
+        setGlobalSearchContext('home');
+      }
+    }
+  }, [activeTab, showCulture, cultureViewType, selectedLocal, mapDetail, selectedAuthor]);
 
   useEffect(() => {
     // Onboarding visto — marca em memória apenas (sem storage)
@@ -859,11 +880,6 @@ function AppContent() {
               {/* Nav items — ordem: Início, Cultura, Mapa, Favoritos, Perfil, Sugerir */}
               <nav className="flex-1 px-2 space-y-0.5">
                 {(() => {
-                  // Usa canCreateBusiness para distinguir business (local+serviço+post)
-                  // de outros perfis (só post)
-                  const isBusiness = shouldShowSuggestScreen(user?.role, user?.type);
-                  const sugerirLabel = isBusiness ? 'Sugerir' : 'Sugerir publicação';
-
                   // Itens principais unificados (inclui Cultura na posição correcta)
                   const allItems: { key: string; label: string; onClick: () => void; isActive: () => boolean; icon: (a: boolean) => React.ReactNode }[] = [
                     {
@@ -985,7 +1001,7 @@ function AppContent() {
                       <motion.button 
                         onClick={() => { setShowCulture(false); handleTabChange('add'); }} 
                         whileTap={{ scale: 0.98 }}
-                        title={collapsed ? sugerirLabel : undefined}
+                        title={collapsed ? bottomNavLabel : undefined}
                         className="w-full flex items-center rounded-xl text-white"
                         style={{
                           gap: 10,
@@ -1040,7 +1056,7 @@ function AppContent() {
                                 display: 'block',
                               }}
                             >
-                              {sugerirLabel}
+                              {bottomNavLabel}
                             </motion.span>
                           )}
                         </AnimatePresence>
@@ -1213,8 +1229,9 @@ function AppContent() {
           style={{ '--sidebar-w': `${sidebarCollapsed ? 64 : 240}px` } as React.CSSProperties}
         >
           {/* Header Unificado - Mobile, Tablet e Desktop */}
-          {/* Escondido quando activeTab === 'profile' OU selectedAuthor (PublicProfile) para integração com capa */}
-          {!showSettings && !showEditProfile && !showNotificationSettings && !showPrivacySettings && !mapDetail && activeTab !== 'add' && activeTab !== 'profile' && !selectedAuthor && (
+          {/* Escondido em páginas que possuem o seu próprio header (Settings, Profile, etc.) */}
+          {/* Profile NÃO mostra header para começar direto da capa */}
+          {!showSettings && !showEditProfile && !showNotificationSettings && !showPrivacySettings && activeTab !== 'add' && activeTab !== 'profile' && !selectedAuthor && (
             <MobileHeader 
               searchContext={globalSearchContext}
               searchQuery={globalSearchQuery}
@@ -1235,7 +1252,7 @@ function AppContent() {
                 {activeTab === 'home' && <Home refreshKey={homeRefreshKey} sidebarCollapsed={sidebarCollapsed} onLocalPress={handleLocalPress} onNotifications={() => setShowNotifications(true)} onChat={(query) => { if (query) setChatInitialQuery(query); setShowChatbot(true); }} onMyProfile={() => setActiveTab('profile')} onAuthorPress={(author) => setSelectedAuthor(author)} onEditPost={(postId) => setEditPostId(postId)} onCulture={() => setShowCulture(true)} />}
                 {activeTab === 'explore' && <Favorites searchQuery={globalSearchQuery} onLocalPress={handleLocalPress} onNotifications={() => setShowNotifications(true)} onChat={() => setShowChatbot(true)} onAuthorPress={(author) => setSelectedAuthor(author)} />}
                 {activeTab === 'map' && <Map searchQuery={globalSearchQuery} onLocalPress={handleLocalPress} onBack={() => setActiveTab('home')} newPostId={newPostId} onNewPostIdConsumed={() => setNewPostId(null)} onDetailPress={handleMapDetailPress} onAuthorPress={(author) => setSelectedAuthor(author)} />}
-                {activeTab === 'profile' && <Profile onSettings={() => setShowSettings(true)} onLocalPress={handleLocalPress} onLogout={handleLogout} onAddPost={() => setShowAddPost(true)} onEditProfile={() => setShowEditProfile(true)} onSuggest={() => setActiveTab('add')} />}
+                {activeTab === 'profile' && <Profile onSettings={() => setShowSettings(true)} onLocalPress={handleLocalPress} onLogout={handleLogout} onAddPost={() => setShowAddPost(true)} onEditProfile={() => setShowEditProfile(true)} onSuggest={() => setActiveTab('add')} onChat={(query) => { if (query) setChatInitialQuery(query); setShowChatbot(true); }} />}
               </motion.div>
             )}
             {activeTab === 'add' && !selectedLocal && (
@@ -1338,8 +1355,8 @@ function AppContent() {
       <div className={`md:hidden w-full shadow-xl ${activeTab === 'map' && !mapDetail ? 'h-screen overflow-hidden' : 'min-h-screen'}`}
         style={{ background: isDark ? '#0F1117' : '#ffffff' }}>
         
-        {/* Header Global Persistente - Apenas Logo */}
-        {!showSettings && !showEditProfile && !showNotificationSettings && !showPrivacySettings && !mapDetail && (
+        {/* Header Global Persistente */}
+        {!showSettings && !showEditProfile && !showNotificationSettings && !showPrivacySettings && (
           <MobileHeader 
             searchContext={globalSearchContext}
             searchQuery={globalSearchQuery}
@@ -1397,6 +1414,7 @@ function AppContent() {
                   onAddPost={() => setShowAddPost(true)}
                   onEditProfile={() => setShowEditProfile(true)}
                   onSuggest={() => setActiveTab('add')}
+                  onChat={(query) => { if (query) setChatInitialQuery(query); setShowChatbot(true); }}
                 />
               )}
             </motion.div>
@@ -1499,7 +1517,7 @@ function AppContent() {
 
         {/* Bottom nav — mobile only */}
         {!selectedLocal && !showFavorites && !showNotifications && !showChatbot && !showSmartSearch && !showSettings && !showEditProfile && !showProfileView && !showNotificationSettings && !showPrivacySettings && !showBookings && !bookingLocal && !showChat && !selectedAuthor && !showAddPost && !editPostId && !mapDetail && activeTab !== 'add' && (
-          <BottomNav activeTab={showCulture ? 'culture' : activeTab} onTabChange={handleTabChange} addLabel="Sugerir" isGuest={isGuestMode} onGuestLogin={openLoginFromPrompt} />
+          <BottomNav activeTab={showCulture ? 'culture' : activeTab} onTabChange={handleTabChange} addLabel={bottomNavLabel} isGuest={isGuestMode} onGuestLogin={openLoginFromPrompt} />
         )}
       </div>
 

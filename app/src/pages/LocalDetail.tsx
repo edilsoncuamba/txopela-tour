@@ -173,7 +173,7 @@ export default function LocalDetail({
   const images: string[] = local.images?.length ? local.images : [PLACEHOLDER_IMAGE];
 
   return (
-    <div className="min-h-screen pb-24" style={{ background: dm.bg }}>
+    <div className="min-h-screen pb-24" style={{ background: dm.bg, paddingTop: '60px' }}>
 
       {/* ── GALERIA ─────────────────────────────────────────────────────────── */}
       <motion.div

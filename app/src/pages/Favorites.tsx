@@ -259,7 +259,7 @@ export default function Favorites({ searchQuery = '', onLocalPress, onAuthorPres
 
   // ── Lista ─────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen pb-4" style={{ background: '#F5F5F0', fontFamily: 'Nunito, sans-serif' }}>
+    <div className="min-h-screen pb-4" style={{ background: '#F5F5F0', fontFamily: 'Nunito, sans-serif', paddingTop: '60px' }}>
 
       {/* Header compacto — filtros na mesma linha do ícone */}
       <div className="bg-white px-4 pt-3 pb-2 shadow-sm sticky top-0 z-10">

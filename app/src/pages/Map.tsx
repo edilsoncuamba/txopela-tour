@@ -395,6 +395,19 @@ export default function Map({ searchQuery = '', onLocalPress, newPostId, onNewPo
   const [popupPos, setPopupPos] = useState<{ top: number; right: number } | null>(null);
 
   // ─────────────────────────────────────────────────────────────────────────
+  // Garantir que Leaflet recalcula o tamanho quando o layout está pronto
+  // ─────────────────────────────────────────────────────────────────────────
+
+  useEffect(() => {
+    if (!leafletMap.current || !mapReady) return;
+    // Delay para garantir que o DOM terminou o layout
+    const timer = setTimeout(() => {
+      leafletMap.current?.invalidateSize({ animate: false });
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [mapReady]);
+
+  // ─────────────────────────────────────────────────────────────────────────
   // Carregamento de dados — APENAS via endpoints do schema
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -690,7 +703,7 @@ export default function Map({ searchQuery = '', onLocalPress, newPostId, onNewPo
   }, []);
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Render principal — layout com CSS Grid para garantir áreas visíveis
+  // Render principal — layout flexbox correto para distribuição vertical
   // ─────────────────────────────────────────────────────────────────────────
 
   return (
@@ -700,72 +713,73 @@ export default function Map({ searchQuery = '', onLocalPress, newPostId, onNewPo
         fontFamily: 'Nunito, sans-serif', 
         background: '#F5F5F0',
         height: '100dvh',
-        display: 'grid',
-        gridTemplateRows: 'auto minmax(0, 1fr) auto',
+        display: 'flex',
+        flexDirection: 'column',
         overflow: 'hidden',
+        padding: 0,
+        margin: 0,
       }}
     >
 
-      {/* ── ÁREA 1: HEADER FIXO NO TOPO ──────────────────────────────────────── */}
-      <div className="maps-header flex-shrink-0 z-40 px-3 pt-3 pb-2 bg-[#F5F5F0]" style={{ minHeight: 0 }}>
-
-        {/* Barra de pesquisa REMOVIDA - agora centralizada no header */}
-
-        {/* Províncias + botão modo */}
-        <div className="flex items-center gap-2">
-          <div className="flex-1 overflow-x-auto scrollbar-hide">
-            <div className="flex gap-1.5 w-max">
-              {PROVINCIAS.map(p => (
-                <button
-                  key={p}
-                  onClick={() => setActiveProvincia(p)}
-                  className="px-3 py-1.5 rounded-full text-xs font-bold border-2 transition-all whitespace-nowrap"
-                  style={{
-                    background:   activeProvincia === p ? 'rgba(27,94,59,0.08)' : 'white',
-                    borderColor:  activeProvincia === p ? '#1B5E3B' : '#E5E7EB',
-                    color:        activeProvincia === p ? '#1B5E3B' : '#1A1A1A',
-                    boxShadow: '0 1px 4px rgba(0,0,0,0.07)',
-                  }}
-                >
-                  {p}
-                </button>
-              ))}
+      {/* ── ÁREA 1: HEADER + FILTROS — FIXOS NO TOPO ─────────────────────────── */}
+      <div className="maps-header" style={{ flexShrink: 0, zIndex: 40, background: '#F5F5F0' }}>
+        <div className="px-3 pt-3 pb-2">
+          {/* Províncias + botão modo */}
+          <div className="flex items-center gap-2">
+            <div className="flex-1 overflow-x-auto scrollbar-hide">
+              <div className="flex gap-1.5 w-max">
+                {PROVINCIAS.map(p => (
+                  <button
+                    key={p}
+                    onClick={() => setActiveProvincia(p)}
+                    className="px-3 py-1.5 rounded-full text-xs font-bold border-2 transition-all whitespace-nowrap"
+                    style={{
+                      background:   activeProvincia === p ? 'rgba(27,94,59,0.08)' : 'white',
+                      borderColor:  activeProvincia === p ? '#1B5E3B' : '#E5E7EB',
+                      color:        activeProvincia === p ? '#1B5E3B' : '#1A1A1A',
+                      boxShadow: '0 1px 4px rgba(0,0,0,0.07)',
+                    }}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            {/* Botão modo */}
+            <button
+              ref={modeBtnRef}
+              onClick={() => {
+                if (modeBtnRef.current) {
+                  const r = modeBtnRef.current.getBoundingClientRect();
+                  setPopupPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
+                }
+                setShowModeMenu(v => !v);
+              }}
+              className="flex-shrink-0 flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-sm font-black shadow-sm border-2"
+              style={{
+                borderColor: mapMode === 'services' ? '#0077B6' : '#1B5E3B',
+                background:  mapMode === 'services' ? 'rgba(0,119,182,0.08)' : 'rgba(27,94,59,0.08)',
+                color:       mapMode === 'services' ? '#0077B6' : '#1B5E3B',
+              }}
+            >
+              <div className="flex items-center gap-0.5">
+                {mapMode === 'all' ? (
+                  <>
+                    <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#1B5E3B' }} />
+                    <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#0077B6' }} />
+                  </>
+                ) : (
+                  <div style={{ width: 10, height: 10, borderRadius: '50%', background: mapMode === 'services' ? '#0077B6' : '#1B5E3B' }} />
+                )}
+              </div>
+              <ChevronDown
+                size={11}
+                strokeWidth={2}
+                style={{ transform: showModeMenu ? 'rotate(180deg)' : undefined, transition: 'transform 0.2s' }}
+              />
+            </button>
           </div>
-
-          {/* Botão modo */}
-          <button
-            ref={modeBtnRef}
-            onClick={() => {
-              if (modeBtnRef.current) {
-                const r = modeBtnRef.current.getBoundingClientRect();
-                setPopupPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
-              }
-              setShowModeMenu(v => !v);
-            }}
-            className="flex-shrink-0 flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-sm font-black shadow-sm border-2"
-            style={{
-              borderColor: mapMode === 'services' ? '#0077B6' : '#1B5E3B',
-              background:  mapMode === 'services' ? 'rgba(0,119,182,0.08)' : 'rgba(27,94,59,0.08)',
-              color:       mapMode === 'services' ? '#0077B6' : '#1B5E3B',
-            }}
-          >
-            <div className="flex items-center gap-0.5">
-              {mapMode === 'all' ? (
-                <>
-                  <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#1B5E3B' }} />
-                  <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#0077B6' }} />
-                </>
-              ) : (
-                <div style={{ width: 10, height: 10, borderRadius: '50%', background: mapMode === 'services' ? '#0077B6' : '#1B5E3B' }} />
-              )}
-            </div>
-            <ChevronDown
-              size={11}
-              strokeWidth={2}
-              style={{ transform: showModeMenu ? 'rotate(180deg)' : undefined, transition: 'transform 0.2s' }}
-            />
-          </button>
         </div>
       </div>
 
@@ -832,32 +846,44 @@ export default function Map({ searchQuery = '', onLocalPress, newPostId, onNewPo
         document.body,
       )}
 
-      {/* ── ÁREA 2: MAPA — ALTURA FLEXÍVEL, OCUPA ESPAÇO RESTANTE ───────────── */}
+      {/* ── ÁREA 2: MAPA + SUGESTÕES — COM SCROLL VERTICAL ──────────────────── */}
       <div 
-        className="maps-center px-3" 
-        style={{ minHeight: 0, overflow: 'hidden', paddingBottom: '3px' }}
-      >
-        <div
-          className="relative w-full h-full rounded-2xl overflow-hidden shadow-lg border-2"
-          style={{ borderColor: 'rgba(27,94,59,0.2)' }}
-        >
-          {/* Container Leaflet */}
-          <div ref={mapRef} className="absolute inset-0" />
-        </div>
-      </div>
-
-      {/* ── ÁREA 3: BOTTOM SHEET FIXO NA BASE — SEMPRE VISÍVEL, NUNCA CORTADO ── */}
-      <div
-        className="maps-bottom rounded-t-3xl shadow-2xl"
+        className="maps-container" 
         style={{ 
-          background: '#F2F2F7', 
-          zIndex: 30,
+          flex: '1 1 0',
           minHeight: 0,
-          flexShrink: 0,
-          paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))', // Safe area para dispositivos móveis
-          marginTop: '-5px', // Sobe a div dos pontos sugeridos em 5px
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'auto', // ✅ Permite scroll vertical
+          overflowX: 'hidden', // ✅ Sem scroll horizontal
         }}
       >
+        <div className="maps-area px-3" style={{ flexShrink: 0, minHeight: '55vh', paddingBottom: '8px' }}>
+          <div
+            className="relative w-full"
+            style={{ 
+              height: '55vh', // ✅ Reduzido de 60vh para 55vh (5% menor)
+              borderRadius: '1rem',
+              overflow: 'hidden',
+              boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)',
+              border: '2px solid rgba(27,94,59,0.2)',
+            }}
+          >
+            {/* Container Leaflet */}
+            <div ref={mapRef} className="absolute inset-0" />
+          </div>
+        </div>
+
+        {/* ── ÁREA 3: SUGESTÕES — DENTRO DA ÁREA COM SCROLL ───────────────────── */}
+        <div
+          className="maps-suggestions rounded-t-3xl shadow-2xl"
+          style={{ 
+            background: '#F2F2F7', 
+            zIndex: 30,
+            flexShrink: 0,
+            paddingBottom: 'max(70px, env(safe-area-inset-bottom))', // Espaço para bottom nav
+          }}
+        >
         <div className="px-3 pt-2">
 
           {/* Botões navegação */}
@@ -999,6 +1025,7 @@ export default function Map({ searchQuery = '', onLocalPress, newPostId, onNewPo
               Nenhum local ou serviço disponível nesta vista.
             </p>
           )}
+        </div>
         </div>
       </div>
     </div>

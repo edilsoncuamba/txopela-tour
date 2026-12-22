@@ -663,7 +663,7 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
     >
 
       {/* ── CAPA + HEADER INTEGRADO ──────────────────────────────────────────── */}
-      <div className="relative">
+      <div className="relative" style={{ borderBottom: '2px solid #FFFFFF' }}>
         {/* Altura aumentada para incluir header (58px) + capa original */}
         <div className="w-full overflow-hidden" style={{ height: 'clamp(198px, 35vw, 258px)' }}>
           <img
@@ -721,7 +721,7 @@ export default function PublicProfile({ author, allPosts, onBack }: PublicProfil
                 type="button"
                 className="flex items-center gap-1 flex-shrink-0 rounded-full"
                 style={{ 
-                  background: 'rgba(123,94,167,0.25)',
+                  background: 'transparent',
                   padding: 'clamp(0.2rem, 1vw, 0.3rem) clamp(0.4rem, 1.5vw, 0.5rem)',
                 }}
               >

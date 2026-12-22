@@ -94,19 +94,19 @@ export default function GlobalSearchBar({
           transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
           whileTap={{ scale: 0.9 }}
           className="flex items-center gap-1 flex-shrink-0 px-2 py-1 rounded-full"
-          style={{ background: 'rgba(123,94,167,0.10)' }}
+          style={{ background: 'transparent' }}
         >
           <svg 
             width="16" 
             height="16" 
             viewBox="0 0 24 24" 
             fill="none" 
-            stroke="#7B5EA7" 
+            stroke={isDark ? '#9CA3AF' : '#6B7280'} 
             strokeWidth="2"
           >
             <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/>
           </svg>
-          <span className="text-xs font-bold text-[#7B5EA7]">IA</span>
+          <span className="text-xs font-bold" style={{ color: isDark ? '#9CA3AF' : '#6B7280' }}>IA</span>
         </motion.button>
       )}
     </form>

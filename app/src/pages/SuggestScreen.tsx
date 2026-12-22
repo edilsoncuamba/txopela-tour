@@ -62,7 +62,7 @@ export default function SuggestScreen({
   // Defesa no próprio componente: se não há sessão, o visitante não deve
   // ter chegado aqui, mas caso aconteça (acesso directo), bloqueia.
   if (!user) {
-    requireAuth('Inicia sessão para sugerir publicações.');
+    requireAuth('Inicia sessão para fazer publicações.');
     onBack();
     return null;
   }
@@ -101,7 +101,7 @@ export default function SuggestScreen({
     {
       key:         'post',
       icon:        <FileText size={28} strokeWidth={1.8} />,
-      title:       'Sugerir publicação',
+      title:       'Fazer publicação',
       description: 'Partilha uma descoberta, dica, história ou avaliação com a comunidade Txopela.',
       onClick:     onSuggestPost,
       colors:      isBusiness ? CARD_COLORS[2] : CARD_COLORS[0],
@@ -116,7 +116,7 @@ export default function SuggestScreen({
   }>;
 
   // Título e subtítulo adaptados ao perfil
-  const screenTitle    = isBusiness ? 'Sugerir' : 'Sugerir publicação';
+  const screenTitle    = isBusiness ? 'Sugerir' : 'Fazer publicação';
   const screenSubtitle = isBusiness ? '' : 'Partilha uma experiência com a comunidade';
 
   return (
@@ -177,7 +177,7 @@ export default function SuggestScreen({
                 whileTap={{ scale: 0.98 }}
                 onClick={opt.onClick}
                 aria-label={opt.title}
-                className="w-full flex items-center gap-4 rounded-2xl p-4 text-left transition-all"
+                className="w-full flex items-center gap-3 rounded-2xl p-4 text-left transition-all"
                 style={{
                   background:  dm.surface,
                   border:      `1px solid ${dm.border}`,

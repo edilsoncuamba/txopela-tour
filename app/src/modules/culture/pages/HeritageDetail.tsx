@@ -112,7 +112,7 @@ export default function HeritageDetail({ heritage, onBack }: HeritageDetailProps
 
   return (
     <motion.div className="pb-16"
-      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif', paddingTop: '58px' }}
+      style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif', paddingTop: '60px' }}
       initial={{ opacity: 0, y: 10 }} 
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 6 }}

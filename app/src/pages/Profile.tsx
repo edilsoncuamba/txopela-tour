@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { PLACEHOLDER_IMAGE, extractImages } from '@/utils/dataValidation';
 import { translateLocalCategory, translateServiceCategory, translatePostCategory, postCategoryColor } from '@/utils/translations';
 import { useTheme } from '@/context/ThemeContext';
@@ -21,6 +21,7 @@ import type { Local } from '@/types';
 import { useScrollTop } from '@/hooks/useScrollTop';
 import { useSuggest } from '@/hooks/useSuggest';
 import { canCreateBusiness, shouldShowSuggestScreen } from '@/utils/permissions';
+import MobileHeader from '@/components/MobileHeader';
 
 interface ProfileProps {
   onSettings: () => void;
@@ -29,6 +30,7 @@ interface ProfileProps {
   onAddPost: () => void;
   onEditProfile?: () => void;
   onSuggest?: () => void;
+  onChat?: (query?: string) => void;
 }
 
 // ── Tipos internos ────────────────────────────────────────────────────────────
@@ -184,11 +186,12 @@ function DestCard({ item, onLike, liked, onClick }: {
 }
 
 // ── PostsScreen ── Publicações criadas pelo utilizador autenticado ────────────
-function PostsScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
+function PostsScreen({ onBack, onCountReady, onChat }: { onBack: () => void; onCountReady?: (n: number) => void; onChat?: (query?: string) => void }) {
   const { user } = useAuth();
   const [posts, setPosts] = useState<Post[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [searchQuery, setSearchQuery] = useState(''); // Estado de pesquisa local
   const { isDark } = useTheme();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { getLike, toggleLike, isToggling } = usePosts();
@@ -268,47 +271,58 @@ function PostsScreen({ onBack, onCountReady }: { onBack: () => void; onCountRead
     const raw = (selectedPost as any)._raw || {};
     const loc = raw.location || {};
     return (
-      <PostDetail
-        post={{
-          id:             selectedPost.id,
-          author:         {
-            id:     raw.author?.id || '',
-            name:   raw.author?.name || raw.autor?.name || user?.name || 'Utilizador',
-            avatar: raw.author?.avatar,
-            type:   raw.author?.type || raw.autor?.type || user?.role || '',
-          },
-          title:          raw.title || selectedPost.title || '',
-          category:       raw.category || selectedPost.category || '',
-          tags:           Array.isArray(raw.tags) ? raw.tags : [],
-          description:    raw.description || raw.content || raw.text || selectedPost.content || '',
-          image:          selectedPost.image,
-          images:         raw.images?.length ? raw.images : [selectedPost.image],
-          likes_count:    getLike(selectedPost.id).likesCount,
-          comments_count: raw.comments_count ?? raw.stats?.commentsCount ?? 0,
-          shares_count:   raw.shares_count ?? 0,
-          saves_count:    raw.saves_count ?? 0,
-          is_liked:       getLike(selectedPost.id).isLiked,
-          is_saved:       isFavorite(selectedPost.id),
-          created_at:     raw.created_at || raw.createdAt || '',
-          province:       raw.province || loc.province || selectedPost.province || '',
-          district:       raw.district || loc.district || '',
-          city:           raw.city || loc.city || '',
-          address:        raw.address || loc.address || '',
-          local_address:  raw.address || loc.address || '',
-          local_lat:      raw.lat ? String(raw.lat) : undefined,
-          local_lng:      raw.lng ? String(raw.lng) : undefined,
-          location:       loc,
-        }}
-        onBack={() => setSelectedPost(null)}
-        onLike={() => {}}
-        onSave={() => {}}
-        onShare={() => {
-          const title = selectedPost.title;
-          const text  = `${selectedPost.content}\nDescobre mais em Txopela Tour!`;
-          if (navigator.share) navigator.share({ title, text, url: window.location.origin });
-          else navigator.clipboard?.writeText(`${title}\n${text}\n${window.location.origin}`);
-        }}
-      />
+      <>
+        {/* Header com filtragem local */}
+        <div className="sticky top-0 z-10" style={{ borderBottom: '2px solid #E5E7EB' }}>
+          <MobileHeader
+            searchContext="profile-posts"
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onAIClick={() => onChat?.()}
+          />
+        </div>
+        <PostDetail
+          post={{
+            id:             selectedPost.id,
+            author:         {
+              id:     raw.author?.id || '',
+              name:   raw.author?.name || raw.autor?.name || user?.name || 'Utilizador',
+              avatar: raw.author?.avatar,
+              type:   raw.author?.type || raw.autor?.type || user?.role || '',
+            },
+            title:          raw.title || selectedPost.title || '',
+            category:       raw.category || selectedPost.category || '',
+            tags:           Array.isArray(raw.tags) ? raw.tags : [],
+            description:    raw.description || raw.content || raw.text || selectedPost.content || '',
+            image:          selectedPost.image,
+            images:         raw.images?.length ? raw.images : [selectedPost.image],
+            likes_count:    getLike(selectedPost.id).likesCount,
+            comments_count: raw.comments_count ?? raw.stats?.commentsCount ?? 0,
+            shares_count:   raw.shares_count ?? 0,
+            saves_count:    raw.saves_count ?? 0,
+            is_liked:       getLike(selectedPost.id).isLiked,
+            is_saved:       isFavorite(selectedPost.id),
+            created_at:     raw.created_at || raw.createdAt || '',
+            province:       raw.province || loc.province || selectedPost.province || '',
+            district:       raw.district || loc.district || '',
+            city:           raw.city || loc.city || '',
+            address:        raw.address || loc.address || '',
+            local_address:  raw.address || loc.address || '',
+            local_lat:      raw.lat ? String(raw.lat) : undefined,
+            local_lng:      raw.lng ? String(raw.lng) : undefined,
+            location:       loc,
+          }}
+          onBack={() => setSelectedPost(null)}
+          onLike={() => {}}
+          onSave={() => {}}
+          onShare={() => {
+            const title = selectedPost.title;
+            const text  = `${selectedPost.content}\nDescobre mais em Txopela Tour!`;
+            if (navigator.share) navigator.share({ title, text, url: window.location.origin });
+            else navigator.clipboard?.writeText(`${title}\n${text}\n${window.location.origin}`);
+          }}
+        />
+      </>
     );
   }
 
@@ -318,19 +332,28 @@ function PostsScreen({ onBack, onCountReady }: { onBack: () => void; onCountRead
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}>
 
-      {/* Cabeçalho */}
-      <div className="px-4 pt-5 pb-4 sticky top-0 z-10 shadow-sm"
-        style={{ background: dm.surface, borderBottom: `1px solid ${dm.border}` }}>
-        <div className="flex items-center gap-3">
-          <button onClick={onBack} className="w-9 h-9 rounded-full flex items-center justify-center"
-            style={{ background: dm.back }}>
-            <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
-          </button>
-          <h1 className="text-xl font-black flex-1 text-left" style={{ color: dm.text }}>Minhas publicações</h1>
-        </div>
+      {/* Header com filtragem local */}
+      <div className="sticky top-0 z-10" style={{ borderBottom: '2px solid #E5E7EB' }}>
+        <MobileHeader
+          searchContext="profile-posts"
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onAIClick={() => onChat?.()}
+        />
       </div>
 
-      {/* Grid 2 colunas — idêntico ao AllDiscoveries */}
+      {/* Botão voltar - abaixo do header */}
+      <div className="px-4 pt-4">
+        <button 
+          onClick={onBack}
+          className="w-9 h-9 rounded-full flex items-center justify-center"
+          style={{ background: dm.back }}
+        >
+          <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
+        </button>
+      </div>
+
+      {/* Grid 2 colunas — filtrado por searchQuery */}
       {isLoading && posts.length === 0 ? (
         <div className="grid grid-cols-2 gap-3 px-4 pt-4">
           {[1, 2, 3, 4].map(i => (
@@ -351,7 +374,9 @@ function PostsScreen({ onBack, onCountReady }: { onBack: () => void; onCountRead
               <FileText size={40} color="#D1D5DB" strokeWidth={1.5} />
               <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>Ainda não criaste nenhuma publicação</p>
             </div>
-          ) : posts.map(p => {
+          ) : posts
+              .filter(p => !searchQuery || p.title.toLowerCase().includes(searchQuery.toLowerCase()))
+              .map(p => {
             const catKey   = (p.category || 'outros').toLowerCase();
             const badgeLabel = POST_CAT_LABEL[catKey]  || 'Outros';
             const badgeColor = POST_BADGE_COLOR[catKey] || '#6B7280';
@@ -437,10 +462,11 @@ function PostsScreen({ onBack, onCountReady }: { onBack: () => void; onCountRead
 }
 
 // ── ReviewsScreen ── Avaliações feitas pelo utilizador ───────────────────────
-function ReviewsScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
+function ReviewsScreen({ onBack, onCountReady, onChat }: { onBack: () => void; onCountReady?: (n: number) => void; onChat?: (query?: string) => void }) {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selected, setSelected] = useState<Review | null>(null);
+  const [searchQuery, setSearchQuery] = useState(''); // Estado de pesquisa local
   const { isDark } = useTheme();
   const dm = {
     bg:      isDark ? '#0F1117' : '#F5F5F0',
@@ -483,13 +509,24 @@ function ReviewsScreen({ onBack, onCountReady }: { onBack: () => void; onCountRe
 
   if (selected) {
     return (
-      <DestinationDetail
-        destination={{
-          id: selected.id, name: selected.place, category: selected.category,
-          provincia: selected.provincia, desc: selected.desc, image: selected.image,
-          rating: selected.rating, reviews: selected.reviews, melhorEpoca: 'Todo o ano',
-        }}
-        onBack={() => setSelected(null)} onExploreMore={() => setSelected(null)} />
+      <>
+        {/* Header com filtragem local */}
+        <div className="sticky top-0 z-10" style={{ borderBottom: '2px solid #E5E7EB' }}>
+          <MobileHeader
+            searchContext="profile-reviews"
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onAIClick={() => onChat?.()}
+          />
+        </div>
+        <DestinationDetail
+          destination={{
+            id: selected.id, name: selected.place, category: selected.category,
+            provincia: selected.provincia, desc: selected.desc, image: selected.image,
+            rating: selected.rating, reviews: selected.reviews, melhorEpoca: 'Todo o ano',
+          }}
+          onBack={() => setSelected(null)} onExploreMore={() => setSelected(null)} />
+      </>
     );
   }
 
@@ -498,21 +535,27 @@ function ReviewsScreen({ onBack, onCountReady }: { onBack: () => void; onCountRe
       style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}>
-      <div className="px-4 pt-5 pb-4 sticky top-0 z-10 shadow-sm flex items-center gap-3"
-        style={{ background: dm.surface, borderBottom: `1px solid ${dm.border}` }}>
-        <button onClick={onBack} className="w-9 h-9 rounded-full flex items-center justify-center"
-          style={{ background: dm.back }}>
+      {/* Header com filtragem local */}
+      <div className="sticky top-0 z-10" style={{ borderBottom: '2px solid #E5E7EB' }}>
+        <MobileHeader
+          searchContext="profile-reviews"
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onAIClick={() => onChat?.()}
+        />
+      </div>
+
+      {/* Botão voltar - abaixo do header */}
+      <div className="px-4 pt-4">
+        <button 
+          onClick={onBack}
+          className="w-9 h-9 rounded-full flex items-center justify-center"
+          style={{ background: dm.back }}
+        >
           <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
         </button>
-        <div className="flex-1">
-          <h1 className="text-lg font-black" style={{ color: dm.text }}>Avaliações e comentários</h1>
-          {!isLoading && (
-            <p className="text-xs" style={{ color: dm.text2 }}>
-              {reviews.length} {reviews.length === 1 ? 'avaliação' : 'avaliações'}
-            </p>
-          )}
-        </div>
       </div>
+      
       <div className="px-4 pt-4 space-y-3">
         {isLoading ? (
           [1, 2, 3].map(i => (
@@ -523,7 +566,9 @@ function ReviewsScreen({ onBack, onCountReady }: { onBack: () => void; onCountRe
             <Star size={40} color="#D1D5DB" strokeWidth={1.5} />
             <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>Ainda não fizeste nenhuma avaliação</p>
           </div>
-        ) : reviews.map((r, index) => (
+        ) : reviews
+            .filter(r => !searchQuery || r.place.toLowerCase().includes(searchQuery.toLowerCase()))
+            .map((r, index) => (
           <motion.div key={r.id}
             initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.1, type: 'spring', stiffness: 200, damping: 20 }}
@@ -647,9 +692,10 @@ function SuggestionCard({ item, index, liked, onLike, onClick, statusColor, stat
 }
 
 // ── SuggestionsScreen ── Locais sugeridos pelo utilizador ────────────────────
-function SuggestionsScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
+function SuggestionsScreen({ onBack, onCountReady, onChat }: { onBack: () => void; onCountReady?: (n: number) => void; onChat?: (query?: string) => void }) {
   const { user } = useAuth();
   const { isDark } = useTheme();
+  const [searchQuery, setSearchQuery] = useState(''); // Estado de pesquisa local
   const dm = {
     bg:      isDark ? '#0F1117' : '#F5F5F0',
     surface: isDark ? '#1A1D27' : '#ffffff',
@@ -707,11 +753,22 @@ function SuggestionsScreen({ onBack, onCountReady }: { onBack: () => void; onCou
 
   if (selected) {
     return (
-      <DestinationDetail
-        destination={{ id: selected.id, name: selected.place, category: selected.category,
-          provincia: selected.provincia, desc: selected.desc, image: selected.image,
-          rating: selected.rating, reviews: selected.reviews, melhorEpoca: 'Todo o ano' }}
-        onBack={() => setSelected(null)} onExploreMore={() => setSelected(null)} />
+      <>
+        {/* Header com filtragem local */}
+        <div className="sticky top-0 z-10" style={{ borderBottom: '2px solid #E5E7EB' }}>
+          <MobileHeader
+            searchContext="profile-locals"
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onAIClick={() => onChat?.()}
+          />
+        </div>
+        <DestinationDetail
+          destination={{ id: selected.id, name: selected.place, category: selected.category,
+            provincia: selected.provincia, desc: selected.desc, image: selected.image,
+            rating: selected.rating, reviews: selected.reviews, melhorEpoca: 'Todo o ano' }}
+          onBack={() => setSelected(null)} onExploreMore={() => setSelected(null)} />
+      </>
     );
   }
 
@@ -720,17 +777,29 @@ function SuggestionsScreen({ onBack, onCountReady }: { onBack: () => void; onCou
       style={{ background: dm.bg, fontFamily: 'Nunito, sans-serif' }}
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}>
-      <div className="px-4 pt-5 pb-3 sticky top-0 z-10 shadow-sm"
-        style={{ background: dm.surface, borderBottom: `1px solid ${dm.border}` }}>
-        <div className="flex items-center gap-3 mb-3">
-          <button onClick={onBack} className="w-9 h-9 rounded-full flex items-center justify-center"
-            style={{ background: dm.back }}>
-            <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
-          </button>
-          <div className="flex-1">
-            <h1 className="text-lg font-black" style={{ color: dm.text }}>Meu local</h1>
-          </div>
-        </div>
+      
+      {/* Header com filtragem local */}
+      <div className="sticky top-0 z-10" style={{ borderBottom: '2px solid #E5E7EB' }}>
+        <MobileHeader
+          searchContext="profile-locals"
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onAIClick={() => onChat?.()}
+        />
+      </div>
+
+      {/* Botão voltar - abaixo do header */}
+      <div className="px-4 pt-4">
+        <button 
+          onClick={onBack}
+          className="w-9 h-9 rounded-full flex items-center justify-center"
+          style={{ background: dm.back }}
+        >
+          <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
+        </button>
+      </div>
+      
+      <div className="px-4 pt-3">
         <div className="flex gap-2 overflow-x-auto pb-1">
           {filters.map(f => (
             <motion.button key={f} whileTap={{ scale: 0.95 }} onClick={() => setFilter(f)}
@@ -744,16 +813,16 @@ function SuggestionsScreen({ onBack, onCountReady }: { onBack: () => void; onCou
       <div className="grid grid-cols-2 gap-3 px-4 pt-4">
         {isLoading
           ? [1, 2].map(i => <div key={i} className="rounded-2xl h-48 animate-pulse" style={{ background: dm.surface }} />)
-          : filtered.length === 0
+          : filtered.filter(s => !searchQuery || s.place.toLowerCase().includes(searchQuery.toLowerCase())).length === 0
             ? (
               <div className="col-span-2 flex flex-col items-center py-16 gap-2">
                 <Send size={40} color="#D1D5DB" strokeWidth={1.5} />
                 <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>
-                  {`Nenhum local "${filter}"`}
+                  {searchQuery ? `Nenhum resultado para "${searchQuery}"` : `Nenhum local "${filter}"`}
                 </p>
               </div>
             )
-            : filtered.map((s, index) => (
+            : filtered.filter(s => !searchQuery || s.place.toLowerCase().includes(searchQuery.toLowerCase())).map((s, index) => (
               <SuggestionCard key={s.id} item={s} index={index}
                 liked={liked[s.id]} onLike={() => setLiked(prev => ({ ...prev, [s.id]: !prev[s.id] }))}
                 onClick={() => setSelected(s)} statusColor={statusColor} statusBg={statusBg} />
@@ -765,12 +834,13 @@ function SuggestionsScreen({ onBack, onCountReady }: { onBack: () => void; onCou
 }
 
 // ── ServicesScreen ── Serviços criados pelo negócio ───────────────────────────
-function ServicesScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
+function ServicesScreen({ onBack, onCountReady, onChat }: { onBack: () => void; onCountReady?: (n: number) => void; onChat?: (query?: string) => void }) {
   const { user } = useAuth();
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState<'Todos' | 'Aprovado' | 'Em revisão' | 'Cancelado'>('Todos');
   const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
+  const [searchQuery, setSearchQuery] = useState(''); // Estado de pesquisa local
   const { isDark } = useTheme();
   const { isFavorite, toggleFavorite } = useFavorites();
   const dm = {
@@ -836,26 +906,37 @@ function ServicesScreen({ onBack, onCountReady }: { onBack: () => void; onCountR
   // Render condicional — detalhe do serviço seleccionado
   if (selectedService) {
     return (
-      <ServiceDetail
-        service={{
-          id:          selectedService.id,
-          name:        selectedService.title,
-          category:    selectedService.category,
-          description: selectedService.desc,
-          provincia:   selectedService.province || '',
-          distrito:    selectedService.distrito || '',
-          endereco:    '',
-          telefone:    '',
-          whatsapp:    '',
-          email:       '',
-          horario:     '',
-          rating:      selectedService.rating,
-          image:       selectedService.image,
-          reviewsCount: selectedService.reviews,
-          contributor: selectedService.contributor,
-        }}
-        onBack={() => setSelectedService(null)}
-      />
+      <>
+        {/* Header com filtragem local */}
+        <div className="sticky top-0 z-10" style={{ borderBottom: '2px solid #E5E7EB' }}>
+          <MobileHeader
+            searchContext="profile-services"
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onAIClick={() => onChat?.()}
+          />
+        </div>
+        <ServiceDetail
+          service={{
+            id:          selectedService.id,
+            name:        selectedService.title,
+            category:    selectedService.category,
+            description: selectedService.desc,
+            provincia:   selectedService.province || '',
+            distrito:    selectedService.distrito || '',
+            endereco:    '',
+            telefone:    '',
+            whatsapp:    '',
+            email:       '',
+            horario:     '',
+            rating:      selectedService.rating,
+            image:       selectedService.image,
+            reviewsCount: selectedService.reviews,
+            contributor: selectedService.contributor,
+          }}
+          onBack={() => setSelectedService(null)}
+        />
+      </>
     );
   }
 
@@ -865,20 +946,30 @@ function ServicesScreen({ onBack, onCountReady }: { onBack: () => void; onCountR
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}>
 
-      {/* Cabeçalho */}
-      <div className="px-4 py-4 shadow-sm"
-        style={{ background: dm.surface, borderBottom: `1px solid ${dm.border}` }}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button onClick={onBack} className="w-9 h-9 rounded-full flex items-center justify-center"
-              style={{ background: dm.back }}>
-              <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
-            </button>
-            <h1 className="text-lg font-black text-left" style={{ color: dm.text }}>Meus serviços</h1>
-          </div>
-        </div>
+      {/* Header com filtragem local */}
+      <div className="sticky top-0 z-10" style={{ borderBottom: '2px solid #E5E7EB' }}>
+        <MobileHeader
+          searchContext="profile-services"
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onAIClick={() => onChat?.()}
+        />
+      </div>
+
+      {/* Botão voltar - abaixo do header */}
+      <div className="px-4 pt-4">
+        <button 
+          onClick={onBack}
+          className="w-9 h-9 rounded-full flex items-center justify-center"
+          style={{ background: dm.back }}
+        >
+          <ChevronLeft size={20} strokeWidth={2.5} style={{ color: dm.text }} />
+        </button>
+      </div>
+
+      <div className="px-4 pt-3">
         {/* Filtros de estado */}
-        <div className="flex gap-2 overflow-x-auto pb-1 mt-3">
+        <div className="flex gap-2 overflow-x-auto pb-1">
           {filters.map(f => (
             <motion.button key={f} whileTap={{ scale: 0.95 }} onClick={() => setFilter(f)}
               className="px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap"
@@ -889,7 +980,7 @@ function ServicesScreen({ onBack, onCountReady }: { onBack: () => void; onCountR
         </div>
       </div>
 
-      {/* Grid 2 colunas — idêntico ao ServicesListing */}
+      {/* Grid 2 colunas — filtrado */}
       {isLoading ? (
         <div className="grid grid-cols-2 gap-3 px-4 pt-4">
           {[1, 2, 3, 4].map(i => (
@@ -905,14 +996,14 @@ function ServicesScreen({ onBack, onCountReady }: { onBack: () => void; onCountR
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 px-4 pt-4">
-          {filtered.length === 0 ? (
+          {filtered.filter(s => !searchQuery || s.title.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 ? (
             <div className="col-span-2 flex flex-col items-center py-16 gap-2">
               <Briefcase size={40} color="#D1D5DB" strokeWidth={1.5} />
               <p className="text-sm font-bold" style={{ color: '#9CA3AF' }}>
-                {filter === 'Todos' ? 'Ainda não criaste nenhum serviço' : `Nenhum serviço "${filter}"`}
+                {searchQuery ? `Nenhum resultado para "${searchQuery}"` : filter === 'Todos' ? 'Ainda não criaste nenhum serviço' : `Nenhum serviço "${filter}"`}
               </p>
             </div>
-          ) : filtered.map(s => {
+          ) : filtered.filter(s => !searchQuery || s.title.toLowerCase().includes(searchQuery.toLowerCase())).map(s => {
             const catLabel = translateServiceCategory(s.category);
             const badgeBg  = SERVICE_BADGE_COLORS[catLabel] || '#1B5E3B';
             return (
@@ -997,7 +1088,7 @@ function ServicesScreen({ onBack, onCountReady }: { onBack: () => void; onCountR
 // ── DestinationsScreen ── Locais do utilizador (reutiliza SuggestionsScreen data) ──
 // Para turistas/moradores: "Destinos explorados" = locais que o utilizador sugeriu/adicionou
 // (não existe endpoint separado para "explorados" — reutiliza myLocals como fonte honesta)
-function DestinationsScreen({ onBack }: { onBack: () => void }) {
+function DestinationsScreen({ onBack, onChat }: { onBack: () => void; onChat?: (query?: string) => void }) {
   const { user } = useAuth();
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const [destinations, setDestinations] = useState<Destination[]>([]);
@@ -1086,7 +1177,7 @@ function DestinationsScreen({ onBack }: { onBack: () => void }) {
 }
 
 // ── SearchesScreen ── Pesquisas recentes (IA) ────────────────────────────────
-function SearchesScreen({ onBack }: { onBack: () => void }) {
+function SearchesScreen({ onBack, onChat }: { onBack: () => void; onChat?: (query?: string) => void }) {
   const { isDark } = useTheme();
   const dm = {
     bg: isDark ? '#0F1117' : '#F5F5F0', surface: isDark ? '#1A1D27' : '#ffffff',
@@ -1129,7 +1220,7 @@ interface UserSuggestion {
 }
 
 // ── FollowingScreen ── Perfis que o utilizador sugeriu (seguiu) ──────────────
-function FollowingScreen({ onBack }: { onBack: () => void }) {
+function FollowingScreen({ onBack, onChat }: { onBack: () => void; onChat?: (query?: string) => void }) {
   const [users, setUsers] = useState<UserSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -1208,7 +1299,7 @@ function FollowingScreen({ onBack }: { onBack: () => void }) {
 }
 
 // ── SuggestedProfilesScreen ── Perfis sugeridos para seguir ──────────────────
-function SuggestedProfilesScreen({ onBack, onCountReady }: { onBack: () => void; onCountReady?: (n: number) => void }) {
+function SuggestedProfilesScreen({ onBack, onCountReady, onChat }: { onBack: () => void; onCountReady?: (n: number) => void; onChat?: (query?: string) => void }) {
   const [users, setUsers] = useState<UserSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [following, setFollowing] = useState<Record<string, boolean>>({});
@@ -1372,7 +1463,7 @@ function SuggestedProfilesScreen({ onBack, onCountReady }: { onBack: () => void;
 
 // ── Componente principal Profile ──────────────────────────────────────────────
 export default function Profile({
-  onSettings, onLogout: _onLogout, onAddPost, onEditProfile, onSuggest,
+  onSettings, onLogout: _onLogout, onAddPost, onEditProfile, onSuggest, onChat,
 }: ProfileProps) {
   useScrollTop();
   
@@ -1391,6 +1482,25 @@ export default function Profile({
     text2:   isDark ? '#6B7A99' : '#9CA3AF',
     skel:    isDark ? '#22263A' : '#E5E7EB',
   };
+  
+  // Estado para pesquisa na barra do Profile
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  // Handlers para a barra de pesquisa
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (searchQuery.trim() && onChat) {
+      onChat(searchQuery);
+      setSearchQuery(''); // Limpar após enviar
+    }
+  };
+  
+  const handleAIClick = () => {
+    if (onChat) {
+      onChat(); // Abrir chatbot sem query
+    }
+  };
+  
   // Tipo de ecrã activo (null = ecrã principal do perfil)
   type ActiveScreen = 'posts' | 'reviews' | 'suggestions' | 'services' | 'destinations' | 'searches' | 'people' | 'following' | null;
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>(null);
@@ -1610,21 +1720,21 @@ export default function Profile({
   // onCountReady: quando o sub-ecrã termina de carregar os dados, actualiza
   // a contagem correspondente nas liveStats — garante sincronização total.
   if (activeScreen === 'posts')
-    return <PostsScreen        onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('posts', n)} />;
+    return <PostsScreen        onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('posts', n)} onChat={onChat} />;
   if (activeScreen === 'reviews')
-    return <ReviewsScreen      onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('avaliacoes', n)} />;
+    return <ReviewsScreen      onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('avaliacoes', n)} onChat={onChat} />;
   if (activeScreen === 'suggestions')
-    return <SuggestionsScreen  onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('locais', n)} />;
+    return <SuggestionsScreen  onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('locais', n)} onChat={onChat} />;
   if (activeScreen === 'services')
-    return <ServicesScreen     onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('servicos', n)} />;
+    return <ServicesScreen     onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('servicos', n)} onChat={onChat} />;
   if (activeScreen === 'destinations')
-    return <DestinationsScreen onBack={() => setActiveScreen(null)} />;
+    return <DestinationsScreen onBack={() => setActiveScreen(null)} onChat={onChat} />;
   if (activeScreen === 'searches')
-    return <SearchesScreen     onBack={() => setActiveScreen(null)} />;
+    return <SearchesScreen     onBack={() => setActiveScreen(null)} onChat={onChat} />;
   if (activeScreen === 'people')
-    return <SuggestedProfilesScreen onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('suggestions', n)} />;
+    return <SuggestedProfilesScreen onBack={() => setActiveScreen(null)} onCountReady={n => updateStat('suggestions', n)} onChat={onChat} />;
   if (activeScreen === 'following')
-    return <FollowingScreen onBack={() => setActiveScreen(null)} />;
+    return <FollowingScreen onBack={() => setActiveScreen(null)} onChat={onChat} />;
 
   // ── Ecrã principal do perfil ──────────────────────────────────────────────
   return (
@@ -1665,65 +1775,113 @@ export default function Profile({
               Txopela Tour
             </h1>
 
-            {/* Barra de pesquisa integrada */}
-            <div
-              className="flex items-center rounded-2xl shadow-lg gap-2 w-full flex-1 border transition-all duration-200"
+            {/* Barra de pesquisa integrada - funcional */}
+            <form
+              onSubmit={handleSearchSubmit}
+              className="flex items-center rounded-2xl shadow-lg w-full flex-1 border transition-all duration-200 focus-within:border-white/40"
               style={{ 
                 background: 'rgba(255,255,255,0.18)',
                 backdropFilter: 'blur(28px)',
                 WebkitBackdropFilter: 'blur(28px)',
                 borderColor: 'rgba(255,255,255,0.25)',
                 height: '38px',
-                paddingLeft: '14px',
-                paddingRight: '14px',
+                paddingLeft: '12px',
+                paddingRight: '12px',
+                gap: '8px',
               }}
             >
-              <Search 
-                size={17}
-                className="flex-shrink-0" 
-                style={{ color: 'rgba(255,255,255,0.85)' }}
-              />
+              {/* Lupa - desaparece ao começar a escrever */}
+              <AnimatePresence>
+                {!searchQuery && (
+                  <motion.div
+                    initial={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.8, opacity: 0 }}
+                    transition={{ duration: 0.1, ease: 'easeOut' }}
+                    className="flex-shrink-0"
+                  >
+                    <Search 
+                      size={16}
+                      style={{ color: 'rgba(255,255,255,0.85)' }}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              
               <input
                 type="text"
                 placeholder="Que experiência procuras?"
-                readOnly
-                onClick={() => {/* Pode adicionar funcionalidade futura */}}
-                className="flex-1 bg-transparent focus:outline-none min-w-0 text-sm placeholder:text-white/50 cursor-pointer"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="flex-1 bg-transparent focus:outline-none min-w-0 text-sm placeholder:text-white/50"
                 style={{ 
                   fontFamily: 'Nunito, sans-serif',
                   color: '#ffffff',
                 }}
               />
-              {/* Botão IA */}
-              <button
-                type="button"
-                className="flex items-center gap-1 flex-shrink-0 rounded-full"
-                style={{ 
-                  background: 'rgba(123,94,167,0.25)',
-                  padding: 'clamp(0.2rem, 1vw, 0.3rem) clamp(0.4rem, 1.5vw, 0.5rem)',
-                }}
-              >
-                <svg 
-                  width="16" 
-                  height="16" 
-                  viewBox="0 0 24 24" 
-                  fill="none" 
-                  stroke="rgba(255,255,255,0.9)" 
-                  strokeWidth="2"
+              
+              {/* Botão enviar ou IA */}
+              {searchQuery.trim() ? (
+                <motion.button
+                  type="submit"
+                  initial={{ scale: 0.8, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.8, opacity: 0 }}
+                  transition={{ duration: 0.1, ease: 'easeOut' }}
+                  whileTap={{ scale: 0.95 }}
+                  className="flex-shrink-0"
+                  aria-label="Pesquisar"
                 >
-                  <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/>
-                </svg>
-                <span 
-                  className="font-bold"
+                  {/* Ícone de enviar - paper plane */}
+                  <svg 
+                    width="18" 
+                    height="18" 
+                    viewBox="0 0 24 24" 
+                    fill="none"
+                    stroke="rgba(255,255,255,0.95)"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ transform: 'rotate(45deg)' }}
+                  >
+                    <line x1="22" y1="2" x2="11" y2="13"></line>
+                    <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                  </svg>
+                </motion.button>
+              ) : (
+                <motion.button
+                  type="button"
+                  onClick={handleAIClick}
+                  animate={{ y: [0, -3, 0] }}
+                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                  whileTap={{ scale: 0.9 }}
+                  className="flex items-center gap-1 flex-shrink-0 rounded-full"
                   style={{ 
-                    fontSize: 'clamp(0.7rem, 1.8vw, 0.75rem)',
-                    color: 'rgba(255,255,255,0.9)',
+                    background: 'transparent',
+                    padding: '3px 7px',
                   }}
+                  aria-label="Assistente IA"
                 >
-                  IA
-                </span>
-              </button>
-            </div>
+                  <svg 
+                    width="14" 
+                    height="14" 
+                    viewBox="0 0 24 24" 
+                    fill="none" 
+                    stroke="rgba(255,255,255,0.9)" 
+                    strokeWidth="2"
+                  >
+                    <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/>
+                  </svg>
+                  <span 
+                    className="font-bold text-xs"
+                    style={{ 
+                      color: 'rgba(255,255,255,0.9)',
+                    }}
+                  >
+                    IA
+                  </span>
+                </motion.button>
+              )}
+            </form>
           </div>
         </div>
         
@@ -1762,7 +1920,7 @@ export default function Profile({
                 <button onClick={onAddPost}
                   className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full flex items-center justify-center shadow border-2 border-white"
                   style={{ background: '#2BB5C8' }}
-                  aria-label="Sugerir publicação">
+                  aria-label="Fazer publicação">
                   <Plus size={13} className="text-white" />
                 </button>
               )}
